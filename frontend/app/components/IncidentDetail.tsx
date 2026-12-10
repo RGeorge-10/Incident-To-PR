@@ -7,8 +7,18 @@ import { ago, clock, nice, shortId, SOURCE_LABEL, STAGES, stageOf, stamp, status
 import type { AuditEvent, Configuration, Evidence, HealthWindow, Incident, Patch } from "../lib/types";
 import { Badge, Card, Empty, Icon, Ring } from "./ui";
 
+function safeExternalUrl(value?: string | null): string | undefined {
+  if (!value) return undefined;
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 type Props = {
-  incident: Incident; configuration: Configuration | null; busy: boolean;
+  incident: Incident; configuration: Configuration | null; busy: boolean; currentUser?: string;
   run: (message: string, operation: () => Promise<unknown>) => Promise<void>;
 };
 
@@ -19,7 +29,7 @@ const ACTION_COPY: Record<string, { label: string; tone: Tone; hint: string }> =
   ESCALATE_HUMAN: { label: "Escalate to human", tone: "warn", hint: "No automated proposal" },
 };
 
-export function IncidentDetail({ incident, configuration, busy, run }: Props) {
+export function IncidentDetail({ incident, configuration, busy, currentUser, run }: Props) {
   const [reviewer, setReviewer] = useState("");
   const [comment, setComment] = useState("");
   const status = statusOf(incident.status);
@@ -55,23 +65,24 @@ export function IncidentDetail({ incident, configuration, busy, run }: Props) {
         <NextStep incident={incident} modelReady={modelReady} />
         <div className="next-actions">
           {incident.status === "awaiting_review" && <div className="review-form">
-            <input value={reviewer} onChange={e => setReviewer(e.target.value)} placeholder="Your name (recorded in the audit trail)" aria-label="Reviewer name" maxLength={200} />
+            {currentUser ? <p className="fine">Reviewing as <b>{currentUser}</b> · identity verified by GitHub</p>
+              : <input value={reviewer} onChange={e => setReviewer(e.target.value)} placeholder="Your name (local-only mode)" aria-label="Reviewer name" maxLength={200} />}
             <input value={comment} onChange={e => setComment(e.target.value)} placeholder="Review note (optional)" aria-label="Review note" maxLength={2000} />
-            <button className="btn primary" disabled={busy || !reviewer.trim()} onClick={() => void run("Approved. You can now open the pull request.", () => post(`${base}/review`, { decision: "approve_pr", reviewer, comment }))}><Icon name="check" size={16} />Approve proposal</button>
-            <button className="btn danger" disabled={busy || !reviewer.trim()} onClick={() => void run("Proposal rejected.", () => post(`${base}/review`, { decision: "reject", reviewer, comment }))}>Reject</button>
+            <button className="btn primary" disabled={busy || (!currentUser && !reviewer.trim())} onClick={() => void run("Approved. You can now open the pull request.", () => post(`${base}/review`, { decision: "approve_pr", reviewer: currentUser || reviewer, comment }))}><Icon name="check" size={16} />Approve proposal</button>
+            <button className="btn danger" disabled={busy || (!currentUser && !reviewer.trim())} onClick={() => void run("Proposal rejected.", () => post(`${base}/review`, { decision: "reject", reviewer: currentUser || reviewer, comment }))}>Reject</button>
           </div>}
           {incident.status === "ready_for_pr" && <button className="btn primary" disabled={busy} onClick={() => void run("Pull request opened. Merging stays with GitHub reviewers.", () => post(`${base}/open-pr`))}><Icon name="git" size={16} />Open pull request</button>}
           {pr && incident.status !== "verified" && <>
             <a className="btn ghost" href={pr.url} target="_blank" rel="noreferrer">View PR #{pr.number}<Icon name="external" size={15} /></a>
-            <button className="btn ghost" disabled={busy} onClick={() => void run("Pull request and deployment status refreshed.", () => post(`${base}/refresh`))}><Icon name="refresh" size={15} />Refresh status</button>
-            {pr.merged && <button className="btn primary" disabled={busy} onClick={() => void run("Recovery check recorded.", () => post(`${base}/verify`))}><Icon name="shield" size={16} />Check recovery</button>}
+            <button className="btn ghost" disabled={busy} onClick={() => void run("GitHub checks, pull request, and deployment status refreshed.", () => post(`${base}/refresh`))}><Icon name="refresh" size={15} />Refresh status</button>
+            {pr.merged && <button className="btn primary" disabled={busy || pr.ci_gate?.passed !== true} onClick={() => void run("Recovery check recorded.", () => post(`${base}/verify`))}><Icon name="shield" size={16} />Check recovery</button>}
           </>}
           {canAnalyze && <button className={incident.status === "open" || incident.status === "failed" ? "btn primary" : "btn ghost"} disabled={busy || !modelReady}
-            title={modelReady ? undefined : "Set LLM_MODEL and LLM_API_KEY in .env, then restart the API"}
+            title={modelReady ? undefined : "Configure a model ID and API key in Connections & policy"}
             onClick={() => void run("Analysis started. Evidence, diagnosis and the proposal appear as each stage finishes.", () => post(`${base}/analyze`))}>
             <Icon name="spark" size={16} />{incident.status === "open" ? "Analyze incident" : "Re-run analysis"}</button>}
           {canEscalate && <button className="btn quiet" disabled={busy} onClick={() => {
-            const name = reviewer.trim() || window.prompt("Your name (recorded in the audit trail):")?.trim();
+            const name = currentUser || reviewer.trim() || window.prompt("Your name (local-only mode):")?.trim();
             if (name) void run("Incident escalated to a human owner.", () => post(`${base}/escalate`, { reviewer: name, comment }));
           }}><Icon name="flag" size={15} />Escalate</button>}
         </div>
@@ -97,14 +108,14 @@ export function IncidentDetail({ incident, configuration, busy, run }: Props) {
 function NextStep({ incident, modelReady }: { incident: Incident; modelReady: boolean }) {
   const copy: Record<string, [string, string]> = {
     open: modelReady ? ["Ready to analyze", "Collects read-only telemetry, then asks the model for a diagnosis, a decision and a policy-checked proposal."]
-      : ["Model provider not configured", "Add LLM_MODEL and LLM_API_KEY to .env and restart the API to enable analysis. The incident stays open until then."],
+      : ["Model provider not configured", "Add a model ID and API key in Connections & policy to enable analysis. The incident stays open until then."],
     analyzing: ["Analysis in progress", "Gathering evidence → diagnosing → deciding → proposing → policy gate. This panel updates live."],
     awaiting_review: ["Your review is required", "The policy gate allowed this patch, but nothing happens until a human approves. Approval only lets the bot open a PR — it cannot merge."],
     ready_for_pr: ["Approved — open the pull request", "The bot pushes a uniquely named branch and opens a PR. CI and branch protection on GitHub decide the merge."],
     pr_open: ["Waiting for review on GitHub", "Merge the PR on GitHub after CI and reviewers approve, then refresh the status here."],
-    merged_waiting_verification: ["Merged — verifying recovery", "Argo CD must report Synced + Healthy and every health sample must pass for the full observation window."],
+    merged_waiting_verification: ["Merged — verifying recovery", "Argo CD must report Synced + Healthy from a successful sync at or after merge, and every health sample must pass for the full observation window."],
     deployed_verifying: ["Deployed — observing for masking", "Initial health looks good. Recovery is only verified after the sustained window completes."],
-    verified: ["Recovery verified", "Argo CD is Synced + Healthy and the health signal stayed good for the whole observation window. This record is final."],
+    verified: ["Recovery verified", "Argo CD recorded a successful post-merge sync, is Synced + Healthy, and the health signal stayed good for the whole observation window. This record is final."],
     escalated: ["Escalated to a human", "No automated change was proposed. A person owns this incident from here."],
     policy_denied: ["Blocked by the policy gate", "The proposal broke a deterministic rule, so it can never become a PR. Fix the cause and re-run the analysis, or escalate."],
     rejected: ["Closed without a change", "The proposal was rejected or its pull request was closed unmerged."],
@@ -164,7 +175,7 @@ function ProposalCard({ incident }: { incident: Incident }) {
   const proposal = incident.proposal!;
   const patches = proposal.patches || [];
   return <Card eyebrow="Proposed change" title={proposal.summary || "No change was proposed"} className="proposal"
-    action={<Badge tone="idle"><Icon name="git" size={13} />{proposal.repository || "No repository"} @ {proposal.base_branch || "main"}</Badge>}>
+    action={<Badge tone="idle"><Icon name="git" size={13} />{proposal.repository || "No repository"} @ {proposal.base_branch || "No pinned branch"}</Badge>}>
     {patches.length === 0 ? <Empty icon="layers" title="No patch">The diagnosis is kept, but there is nothing to review.</Empty>
       : patches.map(patch => <DiffView key={patch.path} patch={patch} />)}
     {proposal.rollback_plan && <p className="callout info"><Icon name="refresh" size={16} /><span><b>Rollback plan.</b> {proposal.rollback_plan}</span></p>}
@@ -183,6 +194,13 @@ function DiffView({ patch }: { patch: Patch }) {
 
 function DeliveryCard({ incident, configuration }: { incident: Incident; configuration: Configuration | null }) {
   const pr = incident.pull_request;
+  const checks = pr?.checks;
+  const checkRuns = checks?.runs || [];
+  const commitStatuses = pr?.commit_statuses;
+  const statuses = commitStatuses?.statuses || [];
+  const passingChecks = checkRuns.filter(run => run.status === "completed" && run.conclusion === "success").length;
+  const runningChecks = checkRuns.filter(run => run.status !== "completed").length;
+  const failingChecks = checkRuns.filter(run => run.status === "completed" && run.conclusion !== "success").length;
   const verification = incident.verification;
   const argo = verification?.argocd;
   const windows = Object.entries(verification?.prometheus_windows || {});
@@ -192,6 +210,17 @@ function DeliveryCard({ incident, configuration }: { incident: Incident; configu
         <small className="label">Pull request</small>
         {pr ? <><b>#{pr.number} · {pr.merged ? "Merged" : nice(pr.state)}</b><p>{pr.repository}{pr.head_branch ? ` · ${pr.head_branch}` : ""}</p>
           <Badge tone={pr.merged ? "violet" : pr.state === "open" ? "ok" : "idle"}>{pr.merged ? `Merged ${ago(pr.merged_at)}` : pr.state === "open" ? "Awaiting GitHub review" : "Closed"}</Badge></> : <p>Not opened</p>}
+      </div>
+      <div className="delivery-step">
+        <small className="label">GitHub CI results</small>
+        {!pr ? <p>Available after a pull request is opened.</p> : !checks ? <p>Press “Refresh GitHub status” to load checks.</p> : !checks.available ? <><b>Check runs unavailable</b><p>{checks.reason || "Grant the GitHub App Checks: read permission and reinstall it."}</p></> : checkRuns.length === 0 ? <><b>No check runs yet</b><p>GitHub has not reported check runs for this revision.</p></> : <>
+          <b>{passingChecks} passing · {failingChecks} failing · {runningChecks} running</b>
+          <ul className="check-runs">{checkRuns.map((run, index) => { const url = safeExternalUrl(run.details_url); return <li key={run.id ?? index}><Badge tone={run.status !== "completed" ? "info" : run.conclusion === "success" ? "ok" : "bad"}>{run.status === "completed" ? run.conclusion || "completed" : run.status}</Badge>{url ? <a href={url} target="_blank" rel="noreferrer">{run.name}</a> : <span>{run.name}</span>}</li>; })}</ul>
+          {checks.checked_at && <p className="fine">Revision {checks.head_sha?.slice(0, 10)} · refreshed {clock(checks.checked_at)}</p>}
+        </>}
+        {commitStatuses?.available && statuses.length > 0 && <div className="status-runs"><small>External commit statuses · {commitStatuses.state}</small><ul className="check-runs">{statuses.map((status, index) => { const url = safeExternalUrl(status.target_url); return <li key={`${status.context}-${index}`}><Badge tone={status.state === "success" ? "ok" : status.state === "pending" ? "info" : "bad"}>{status.state}</Badge>{url ? <a href={url} target="_blank" rel="noreferrer" title={status.description || undefined}>{status.context}</a> : <span title={status.description || undefined}>{status.context}</span>}</li>; })}</ul></div>}
+        {commitStatuses && !commitStatuses.available && <p className="fine">External statuses unavailable: {commitStatuses.reason}</p>}
+        {pr?.ci_gate && <p className={`ci-gate ${pr.ci_gate.passed ? "passed" : "blocked"}`}><Badge tone={pr.ci_gate.passed ? "ok" : "warn"}>Recovery CI gate {pr.ci_gate.passed ? "passed" : "blocked"}</Badge><span>{pr.ci_gate.reason}</span></p>}
       </div>
       <div className="delivery-step">
         <small className="label">Argo CD</small>

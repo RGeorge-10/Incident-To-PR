@@ -5,33 +5,43 @@ import logging
 
 from ..config import settings
 from ..database import (TERMINAL_STATUSES, add_event, count_open_incidents, create_incident, get_incident,
-                        get_monitor_state, list_monitor_states, now_iso, save_monitor_state)
+                        active_monitor_owners, current_owner, get_monitor_state, list_monitor_states, now_iso,
+                        reset_current_owner, save_monitor_state, set_current_owner)
 from ..integrations.telemetry import prometheus_unhealthy_deployments
 from .incident_ops import start_analysis
-from .runtime_config import auto_monitor_config
+from .runtime_config import active_repository_context, auto_monitor_config
 
 logger = logging.getLogger(__name__)
 POLL_SECONDS = settings.monitor_poll_seconds
 CONSECUTIVE_UNHEALTHY_POLLS = 2
 TERMINAL_STATES = TERMINAL_STATUSES
 # In-memory view of the most recent poll, exposed read-only to the dashboard.
-last_poll: dict[str, object] = {"at": None, "ok": None, "error": None, "unhealthy": [], "watched": 0}
+_last_polls: dict[str, dict[str, object]] = {}
+
+
+def last_poll_for_current_owner() -> dict[str, object]:
+    return _last_polls.get(current_owner() or "__local__",
+                           {"at": None, "ok": None, "error": None, "unhealthy": [], "watched": 0})
+
+
+def _record_poll(values: dict[str, object]) -> None:
+    _last_polls[current_owner() or "__local__"] = values
 
 
 async def _monitor_once() -> None:
     options = auto_monitor_config()
     if not options["enabled"]:
-        last_poll.update({"at": None, "ok": None, "error": None, "unhealthy": [], "watched": 0})
+        _record_poll({"at": None, "ok": None, "error": None, "unhealthy": [], "watched": 0})
         return
     result = await prometheus_unhealthy_deployments()
     if not result.get("configured") or result.get("error"):
         reason = result.get("error", "Prometheus is unavailable")
         logger.warning("Automatic monitoring skipped: %s", reason)
         # A failed poll is not a healthy poll: counters are left untouched so an outage cannot hide a fault.
-        last_poll.update({"at": now_iso(), "ok": False, "error": reason})
+        _record_poll({**last_poll_for_current_owner(), "at": now_iso(), "ok": False, "error": reason})
         return
-    last_poll.update({"at": now_iso(), "ok": True, "error": None, "watched": len(result.get("services", [])),
-                      "unhealthy": [{"service": i["service"], "signals": i.get("signals", [])} for i in result.get("items", [])]})
+    _record_poll({"at": now_iso(), "ok": True, "error": None, "watched": len(result.get("services", [])),
+                  "unhealthy": [{"service": i["service"], "signals": i.get("signals", [])} for i in result.get("items", [])]})
     unhealthy = {item["service"]: item for item in result.get("items", [])}
     known = {state["service"] for state in list_monitor_states()}
     for service in sorted(known | set(unhealthy)):
@@ -56,7 +66,8 @@ async def _monitor_once() -> None:
                                         "missing_replicas": item["missing_replicas"],
                                         "signals": item.get("signals", []),
                                         "affected_pods": item.get("affected_pods", []),
-                                        "queries": result.get("queries", {})})
+                                        "queries": result.get("queries", {})},
+                    repository_context=active_repository_context(service))
                 incident_id = incident["id"]
                 state["active_incident_id"] = incident_id
                 add_event(incident_id, "automatic-monitor", "health.anomaly_confirmed", {
@@ -83,10 +94,15 @@ async def _monitor_once() -> None:
 
 async def monitor_loop() -> None:
     while True:
-        try:
-            await _monitor_once()
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("Automatic incident monitor cycle failed safely")
+        owners = active_monitor_owners()
+        for owner in owners:
+            token = set_current_owner(owner)
+            try:
+                await _monitor_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("Automatic incident monitor cycle failed safely for account %s", owner or "local")
+            finally:
+                reset_current_owner(token)
         await asyncio.sleep(POLL_SECONDS)

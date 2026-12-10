@@ -99,7 +99,8 @@ def _infra_reasons(path: str, base_content: str, content: str) -> list[str]:
     return reasons
 
 
-def validate_proposal(decision: dict[str, Any], patches: list[dict[str, str]], service: str = "") -> dict[str, Any]:
+def validate_proposal(decision: dict[str, Any], patches: list[dict[str, str]], service: str = "",
+                      allowed_paths: tuple[str, ...] | None = None) -> dict[str, Any]:
     action = decision.get("action") if isinstance(decision, dict) else None
     if action not in ALLOWED_DECISIONS:
         return _deny(["Unknown decision type"])
@@ -117,16 +118,22 @@ def validate_proposal(decision: dict[str, Any], patches: list[dict[str, str]], s
     if total > settings.max_patch_bytes:
         return _deny([f"Patch exceeds byte limit ({settings.max_patch_bytes})"])
 
-    allowed_prefixes = for_service(settings.infra_allowed_paths if action == "INFRA_FIX" else settings.code_allowed_paths, service)
+    allowed_prefixes = for_service(allowed_paths if allowed_paths is not None else
+                                   (settings.infra_allowed_paths if action == "INFRA_FIX" else settings.code_allowed_paths), service)
     buckets: dict[str, list[str]] = {name: [] for name in (
         "Safe file paths", "Path allowlist", "Protected resources", "No credentials in patch",
         "Change scope", "Pinned base revision")}
     seen_paths: set[str] = set()
     for patch in patches:
         path = patch["path"]
-        normalized = path.replace("\\", "/")
-        parts = PurePosixPath(normalized).parts
-        if not path or path.startswith(("/", "\\")) or ".." in parts or "\x00" in path or ":" in path or path != path.strip():
+        # GitHub's contents endpoint and local POSIX path libraries can normalize dot,
+        # repeated-separator, or backslash forms differently. Accept only one canonical
+        # repository-relative spelling so the policy path is the path that gets written.
+        normalized = path
+        parts = path.split("/")
+        if (not path or path != path.strip() or path.startswith("/") or "\\" in path
+                or any(part in {"", ".", ".."} for part in parts)
+                or "\x00" in path or ":" in path):
             buckets["Safe file paths"].append(f"Unsafe path: {path!r}")
             continue
         if normalized in seen_paths:

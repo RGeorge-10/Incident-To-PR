@@ -63,7 +63,15 @@ class Settings:
     loki_query: str = os.getenv("LOKI_QUERY", '{namespace="online-boutique",pod=~"$service-.*"}')
     alertmanager_webhook_token: str = os.getenv("ALERTMANAGER_WEBHOOK_TOKEN", "")
     github_token: str = os.getenv("GITHUB_TOKEN", "")
-    github_argocd_read_token: str = os.getenv("GITHUB_ARGOCD_READ_TOKEN", "")
+    github_app_id: str = os.getenv("GITHUB_APP_ID", "")
+    github_app_slug: str = os.getenv("GITHUB_APP_SLUG", "")
+    github_app_client_id: str = os.getenv("GITHUB_APP_CLIENT_ID", "")
+    github_app_client_secret: str = os.getenv("GITHUB_APP_CLIENT_SECRET", "")
+    dashboard_allowed_github_users: tuple[str, ...] = tuple(
+        user.strip().lower() for user in os.getenv("DASHBOARD_ALLOWED_GITHUB_USERS", "").split(",") if user.strip())
+    github_app_private_key_path: Path = (lambda p: p if p.is_absolute() else ROOT_DIR / p)(
+        Path(os.getenv("GITHUB_APP_PRIVATE_KEY_PATH", ""))) if os.getenv("GITHUB_APP_PRIVATE_KEY_PATH") else Path()
+    app_public_url: str = os.getenv("APP_PUBLIC_URL", os.getenv("FRONTEND_ORIGIN", "http://localhost:3000")).rstrip("/")
     github_api_url: str = os.getenv("GITHUB_API_URL", "https://api.github.com").rstrip("/")
     github_code_repository: str = os.getenv("GITHUB_CODE_REPOSITORY", "")
     github_gitops_repository: str = os.getenv("GITHUB_GITOPS_REPOSITORY", "")
@@ -83,8 +91,6 @@ class Settings:
     argocd_application: str = os.getenv("ARGOCD_APPLICATION", "online-boutique")
     argocd_token: str = os.getenv("ARGOCD_TOKEN", "")
     argocd_verify_tls: bool = os.getenv("ARGOCD_VERIFY_TLS", "true").lower() == "true"
-    evaluator_url: str = os.getenv("EVALUATOR_URL", "").rstrip("/")
-    evaluator_token: str = os.getenv("EVALUATOR_TOKEN", "")
     require_human_approval: bool = True
     max_open_incidents: int = _int("MAX_OPEN_INCIDENTS", 20, 1)
     evidence_max_age_seconds: int = _int("EVIDENCE_MAX_AGE_SECONDS", 1800, 60)

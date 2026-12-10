@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: incident-to-pr-simulator
+  labels:
+    app.kubernetes.io/name: incident-to-pr-simulator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: incident-to-pr-simulator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: incident-to-pr-simulator
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: simulator
+          image: incident-to-pr/backend:sandbox
+          imagePullPolicy: Never
+          command: ["uvicorn", "simulator.main:app", "--host", "0.0.0.0", "--port", "9900"]
+          env:
+            - name: SIM_PUBLIC_URL
+              value: /sim
+            - name: SIM_SYNC_DELAY_SECONDS
+              value: "6"
+          ports:
+            - name: http
+              containerPort: 9900
+          readinessProbe:
+            httpGet:
+              path: /sim/state
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /sim/state
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            runAsNonRoot: true
+            runAsUser: 10001
+            seccompProfile:
+              type: RuntimeDefault
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: incident-to-pr-simulator
+  labels:
+    app.kubernetes.io/name: incident-to-pr-simulator
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: incident-to-pr-simulator
+  ports:
+    - name: http
+      port: 9900
+      targetPort: http

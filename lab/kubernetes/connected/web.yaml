@@ -1,0 +1,74 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: incident-to-pr-web
+  namespace: incident-to-pr
+  labels:
+    app.kubernetes.io/name: incident-to-pr-web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: incident-to-pr-web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: incident-to-pr-web
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: incident-to-pr/web:connected
+          imagePullPolicy: Never
+          env:
+            - name: API_PROXY_TARGET
+              value: http://incident-to-pr-api.incident-to-pr.svc.cluster.local:8000
+            - name: NODE_ENV
+              value: production
+            - name: NEXT_TELEMETRY_DISABLED
+              value: "1"
+          ports:
+            - name: http
+              containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: incident-to-pr-web
+  namespace: incident-to-pr
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: incident-to-pr-web
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http

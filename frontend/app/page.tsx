@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "re
 import { IncidentDetail } from "./components/IncidentDetail";
 import { Overview } from "./components/Overview";
 import { Setup } from "./components/Setup";
+import { FirstRunSetup } from "./components/FirstRunSetup";
 import { SimLab } from "./components/SimLab";
 import { Badge, Empty, Icon } from "./components/ui";
 import { api, post } from "./lib/api";
@@ -12,6 +13,8 @@ import type { Configuration, Fleet, Incident, Integrations, Policy } from "./lib
 
 type View = "overview" | "incidents" | "setup" | "lab";
 type Filter = "all" | "active" | "review" | "closed";
+type DashboardSession = { required: boolean; authenticated: boolean; login?: string | null; oauth_ready: boolean };
+type SetupStatus = { setup_required: boolean; github_app_configured: boolean; remote_setup_token_required: boolean };
 
 const VIEW_TITLE: Record<View, [string, string]> = {
   overview: ["Command center", "Live health, the remediation pipeline and everything waiting on you."],
@@ -26,6 +29,8 @@ export default function Home() {
   const [detail, setDetail] = useState<Incident | null>(null);
   const [selected, setSelected] = useState("");
   const [integrations, setIntegrations] = useState<Integrations>({});
+  const [authSession, setAuthSession] = useState<DashboardSession | null>(null);
+  const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null);
   const [configuration, setConfiguration] = useState<Configuration | null>(null);
   const [policy, setPolicy] = useState<Policy | null>(null);
   const [fleet, setFleet] = useState<Fleet | null>(null);
@@ -49,6 +54,12 @@ export default function Home() {
 
   const refresh = useCallback(async () => {
     try {
+      const setup = await api<SetupStatus>("/api/v1/setup/status");
+      setSetupStatus(setup);
+      if (setup.setup_required) { setOnline(true); return; }
+      const session = await api<DashboardSession>("/api/v1/auth/session");
+      setAuthSession(session);
+      if (session.required && !session.authenticated) { setOnline(true); return; }
       const [rows, checks, config, fleetState] = await Promise.all([
         api<Incident[]>("/api/v1/incidents"), api<Integrations>("/api/v1/integrations"),
         api<Configuration>("/api/v1/configuration"), api<Fleet>("/api/v1/fleet")]);
@@ -107,6 +118,19 @@ export default function Home() {
     ...(simulation ? [{ id: "lab" as View, label: "Simulation lab", icon: "lab" }] : []),
   ];
 
+  if (setupStatus?.setup_required) return <FirstRunSetup onComplete={() => { void refresh(); }} />;
+
+  if (authSession?.required && !authSession.authenticated) return <main className="auth-wall">
+    <section className="auth-card card">
+      <span className="brand-mark"><Icon name="logo" size={22} /></span>
+      <p className="eyebrow">Incident-to-PR</p>
+      <h1>Sign in to continue</h1>
+      <p className="muted">Sign in with GitHub to establish your identity. The operator may restrict access with an account allowlist; repository access is separately limited by the GitHub App installation you choose.</p>
+      {authSession.oauth_ready ? <a className="btn primary" href="/api/v1/auth/github/start">Continue with GitHub<Icon name="arrow" size={16} /></a>
+        : <p className="callout warn">Sign-in is not ready. Complete the first-run GitHub App setup. Remote deployments must use an HTTPS public URL.</p>}
+    </section>
+  </main>;
+
   return <div className="app">
     <aside className="sidebar">
       <div className="brand"><span className="brand-mark"><Icon name="logo" size={20} /></span><div><b>Incident-to-PR</b><small>Remediation control room</small></div></div>
@@ -127,6 +151,7 @@ export default function Home() {
         <div><h1>{VIEW_TITLE[view][0]}</h1><p>{VIEW_TITLE[view][1]}</p></div>
         <div className="topbar-actions">
           <Badge tone={configuration?.monitoring.enabled ? "ok" : "idle"} pulse={Boolean(configuration?.monitoring.enabled)}>{configuration?.monitoring.enabled ? "Auto-detection on" : "Manual mode"}</Badge>
+          {authSession?.required && authSession.login && <div className="auth-account"><span>{authSession.login}</span><button className="btn quiet small" disabled={busy} onClick={() => void run("Signed out of the dashboard.", () => api("/api/v1/auth/logout", { method: "POST" }))}>Sign out</button></div>}
           <button className="btn ghost icon" onClick={() => void refresh()} title="Refresh now" aria-label="Refresh now"><Icon name="refresh" size={16} /></button>
           <button className="btn primary" onClick={() => { setService(s => s || services[0] || ""); setReporting(true); }}><Icon name="plus" size={16} />Report incident</button>
         </div>
@@ -149,7 +174,7 @@ export default function Home() {
               </button>;
             })}</div>}
         </aside>
-        {active ? <IncidentDetail key={active.id} incident={active} configuration={configuration} busy={busy} run={run} />
+        {active ? <IncidentDetail key={active.id} incident={active} configuration={configuration} busy={busy} currentUser={authSession?.login || undefined} run={run} />
           : <section className="card"><Empty icon="incidents" title="Select an incident">Evidence, diagnosis, policy checks, the proposed diff and recovery status appear here.</Empty></section>}
       </div>}
 
@@ -166,8 +191,15 @@ export default function Home() {
         <label>Service / deployment name
           <input value={service} onChange={e => setService(e.target.value)} list="services" placeholder="shippingservice" maxLength={200} required autoFocus />
           <datalist id="services">{services.map(name => <option key={name} value={name} />)}</datalist></label>
+        <p className="fine">Choose a deployment discovered from Prometheus or type its name if it is not listed.</p>
         <label>What are you seeing?
           <textarea value={summary} onChange={e => setSummary(e.target.value)} rows={4} maxLength={2000} required placeholder="Example: checkout requests time out since the last deployment; shipping quotes return 500." /></label>
+        <div className="incident-scope" aria-label="Analysis scope">
+          <b>Analysis scope</b>
+          <span>Repository <code>{configuration?.code_repository || "not selected"}</code></span>
+          <span>Runtime namespace <code>{configuration?.namespace || "—"}</code></span>
+          <span>Evidence <i className={integrations.kubernetes?.reachable ? "scope-live" : "scope-off"}>Kubernetes</i> · <i className={integrations.prometheus?.reachable ? "scope-live" : "scope-off"}>Prometheus</i> · <i className={integrations.loki?.reachable ? "scope-live" : "scope-off"}>Loki</i></span>
+        </div>
         <p className="fine">The report is a symptom, not proof. A diagnosis must also cite collected telemetry, or the incident is escalated.</p>
         <div className="modal-actions"><button type="button" className="btn ghost" onClick={() => setReporting(false)}>Cancel</button>
           <button className="btn primary" disabled={busy || !service.trim() || !summary.trim()}>Create incident<Icon name="arrow" size={16} /></button></div>

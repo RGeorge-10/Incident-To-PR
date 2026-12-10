@@ -13,6 +13,15 @@ from kubernetes import client, config
 from kubernetes.config.config_exception import ConfigException
 
 from ..config import settings
+from ..connection_settings import connection_value
+
+
+def prometheus_url() -> str:
+    return connection_value("prometheus_url", settings.prometheus_url)
+
+
+def loki_url() -> str:
+    return connection_value("loki_url", settings.loki_url)
 
 
 INFRASTRUCTURE_PREFIXES = ("incident-to-pr", "prometheus", "grafana", "loki", "alloy")
@@ -31,8 +40,19 @@ def _render(template: str, service: str) -> str:
     return template.replace("$service", _label(service))
 
 
+def _service_match(value: Any, service: str) -> bool:
+    name = str(value or "").lower()
+    expected = service.lower()
+    return name == expected or name.startswith(expected + "-")
+
+
+def _labels_match_service(labels: dict[str, Any], service: str) -> bool:
+    return any(_service_match(labels.get(key), service)
+               for key in ("service", "deployment", "pod", "app", "job", "container"))
+
+
 async def prometheus_evidence(service: str) -> dict[str, Any]:
-    if not settings.prometheus_url:
+    if not prometheus_url():
         return {"source": "prometheus", "configured": False, "items": [], "error": "PROMETHEUS_URL is not configured"}
     namespace, name = _label(settings.k8s_namespace), _label(service)
     selector = f'namespace="{namespace}",deployment="{name}"'
@@ -51,9 +71,13 @@ async def prometheus_evidence(service: str) -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=8) as http:
             for label, query in queries.items():
                 try:
-                    response = await http.get(f"{settings.prometheus_url}/api/v1/query", params={"query": query})
+                    response = await http.get(f"{prometheus_url()}/api/v1/query", params={"query": query})
                     response.raise_for_status()
                     result = response.json().get("data", {}).get("result", [])[:15]
+                    if label == "configured_query":
+                        result = [row for row in result if isinstance(row, dict)
+                                  and isinstance(row.get("metric"), dict)
+                                  and _labels_match_service(row["metric"], service)]
                     items.append({"name": label, "query": query, "result": result})
                 except Exception as exc:
                     errors.append(f"{label}: {type(exc).__name__}")
@@ -68,14 +92,14 @@ async def prometheus_evidence(service: str) -> dict[str, Any]:
 
 
 async def loki_evidence(service: str) -> dict[str, Any]:
-    if not settings.loki_url:
+    if not loki_url():
         return {"source": "loki", "configured": False, "items": [], "error": "LOKI_URL is not configured"}
     query = _render(settings.loki_query, service)
     end = datetime.now(timezone.utc)
     start = end - timedelta(minutes=10)
     try:
         async with httpx.AsyncClient(timeout=8) as http:
-            response = await http.get(f"{settings.loki_url}/loki/api/v1/query_range", params={
+            response = await http.get(f"{loki_url()}/loki/api/v1/query_range", params={
                 "query": query, "start": str(int(start.timestamp() * 1e9)),
                 "end": str(int(end.timestamp() * 1e9)), "limit": "50", "direction": "backward"})
             response.raise_for_status()
@@ -83,9 +107,13 @@ async def loki_evidence(service: str) -> dict[str, Any]:
         lines: list[dict[str, str]] = []
         for stream in payload.get("data", {}).get("result", [])[:20]:
             labels = stream.get("stream", {})
+            if not isinstance(labels, dict) or not _labels_match_service(labels, service):
+                continue
             origin = labels.get("pod") or labels.get("container") or labels.get("app") or ""
             for ts, line in stream.get("values", []):
-                lines.append({"ts": str(ts), "pod": str(origin), "line": str(line)[:600]})
+                lines.append({"ts": str(ts), "pod": str(origin),
+                              "service": str(labels.get("service") or labels.get("deployment") or ""),
+                              "app": str(labels.get("app") or ""), "line": str(line)[:600]})
         lines.sort(key=lambda item: item["ts"], reverse=True)
         return {"source": "loki", "configured": True, "collected_at": _now(), "query": query,
                 "window_minutes": 10, "items": lines[:50]}
@@ -94,12 +122,12 @@ async def loki_evidence(service: str) -> dict[str, Any]:
 
 
 async def prometheus_health(service: str) -> dict[str, Any]:
-    if not settings.prometheus_url:
+    if not prometheus_url():
         return {"configured": False, "healthy": False, "reason": "Prometheus is not configured"}
     query = _render(settings.prometheus_health_query, service)
     try:
         async with httpx.AsyncClient(timeout=8) as http:
-            response = await http.get(f"{settings.prometheus_url}/api/v1/query", params={"query": query})
+            response = await http.get(f"{prometheus_url()}/api/v1/query", params={"query": query})
             response.raise_for_status()
             payload = response.json()
         rows = payload.get("data", {}).get("result", [])
@@ -111,7 +139,7 @@ async def prometheus_health(service: str) -> dict[str, Any]:
 
 
 async def prometheus_unhealthy_deployments() -> dict[str, Any]:
-    if not settings.prometheus_url:
+    if not prometheus_url():
         return {"configured": False, "items": [], "error": "Prometheus is not configured"}
     namespace = settings.k8s_namespace.replace('"', '')
     queries = {
@@ -127,7 +155,7 @@ async def prometheus_unhealthy_deployments() -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=8) as http:
             responses = {}
             for name, query in queries.items():
-                response = await http.get(f"{settings.prometheus_url}/api/v1/query", params={"query": query})
+                response = await http.get(f"{prometheus_url()}/api/v1/query", params={"query": query})
                 response.raise_for_status()
                 responses[name] = response.json().get("data", {}).get("result", [])
         for row in responses["deployments"]:
@@ -162,7 +190,7 @@ async def prometheus_unhealthy_deployments() -> dict[str, Any]:
 
 async def prometheus_health_window(service: str, window_minutes: int, since: datetime | None = None) -> dict[str, Any]:
     """Evaluate every Prometheus sample in a bounded recovery window."""
-    if not settings.prometheus_url:
+    if not prometheus_url():
         return {"configured": False, "stable": False, "reason": "Prometheus is not configured"}
     end = datetime.now(timezone.utc)
     start = max(end - timedelta(minutes=window_minutes), since or end - timedelta(minutes=window_minutes))
@@ -170,7 +198,7 @@ async def prometheus_health_window(service: str, window_minutes: int, since: dat
     query = _render(settings.prometheus_health_query, service)
     try:
         async with httpx.AsyncClient(timeout=12) as http:
-            response = await http.get(f"{settings.prometheus_url}/api/v1/query_range", params={
+            response = await http.get(f"{prometheus_url()}/api/v1/query_range", params={
                 "query": query, "start": str(start.timestamp()), "end": str(end.timestamp()), "step": "30s"})
             response.raise_for_status()
             payload = response.json()
@@ -206,9 +234,10 @@ def kubernetes_evidence(service: str) -> dict[str, Any]:
         apps = client.AppsV1Api()
         namespace = settings.k8s_namespace
         deployments = apps.list_namespaced_deployment(namespace=namespace, limit=100, _request_timeout=6).items
-        selected = [d for d in deployments if service.lower() in d.metadata.name.lower()]
+        selected = [d for d in deployments if d.metadata.name.lower() == service.lower()]
         pods = v1.list_namespaced_pod(namespace=namespace, limit=200, _request_timeout=6).items
-        selected_pods = [p for p in pods if service.lower() in p.metadata.name.lower()]
+        selected_pods = [p for p in pods if p.metadata.name.lower() == service.lower()
+                         or p.metadata.name.lower().startswith(service.lower() + "-")]
         events = v1.list_namespaced_event(namespace=namespace, limit=100, _request_timeout=6).items
         return {"source": "kubernetes", "configured": True, "collected_at": _now(),
                 "deployments": [{"name": d.metadata.name, "desired": d.spec.replicas,
@@ -220,7 +249,8 @@ def kubernetes_evidence(service: str) -> dict[str, Any]:
                                       if c.state and c.state.waiting]} for p in selected_pods],
                 "events": [{"reason": e.reason, "message": (e.message or "")[:500],
                             "type": e.type, "object": e.involved_object.name}
-                           for e in events if service.lower() in (e.involved_object.name or "").lower()][:30]}
+                           for e in events if ((e.involved_object.name or "").lower() == service.lower()
+                                               or (e.involved_object.name or "").lower().startswith(service.lower() + "-"))][:30]}
     except ConfigException:
         return {"source": "kubernetes", "configured": False, "deployments": [], "pods": [], "events": [],
                 "error": "No kubeconfig/observer credential is available"}
@@ -231,7 +261,7 @@ def kubernetes_evidence(service: str) -> dict[str, Any]:
 
 async def prometheus_fleet() -> dict[str, Any]:
     """Desired/available replicas for every workload deployment in the monitored namespace."""
-    if not settings.prometheus_url:
+    if not prometheus_url():
         return {"configured": False, "deployments": [], "error": "Prometheus is not configured"}
     namespace = _label(settings.k8s_namespace)
     try:
@@ -239,7 +269,7 @@ async def prometheus_fleet() -> dict[str, Any]:
         async with httpx.AsyncClient(timeout=6) as http:
             for key, metric in (("desired", "kube_deployment_spec_replicas"),
                                 ("available", "kube_deployment_status_replicas_available")):
-                response = await http.get(f"{settings.prometheus_url}/api/v1/query",
+                response = await http.get(f"{prometheus_url()}/api/v1/query",
                                           params={"query": f'{metric}{{namespace="{namespace}"}}'})
                 response.raise_for_status()
                 rows[key] = response.json().get("data", {}).get("result", [])
@@ -269,7 +299,9 @@ async def _http_ready(name: str, url: str, path: str) -> dict[str, Any]:
     try:
         async with httpx.AsyncClient(timeout=3) as http:
             response = await http.get(url + path)
-        result = {"reachable": response.status_code < 500}
+        result = {"reachable": response.is_success, "status_code": response.status_code}
+        if not response.is_success:
+            result["reason"] = f"readiness endpoint returned HTTP {response.status_code}"
     except Exception as exc:
         result = {"reachable": False, "reason": f"unreachable ({type(exc).__name__})"}
     _probe_cache[name] = (time.monotonic(), result)
@@ -298,16 +330,16 @@ async def kubernetes_probe() -> dict[str, Any]:
 
 async def integration_status() -> dict[str, Any]:
     prometheus, loki, kubernetes = await asyncio.gather(
-        _http_ready("prometheus", settings.prometheus_url, "/-/ready"),
-        _http_ready("loki", settings.loki_url, "/ready"), kubernetes_probe())
+        _http_ready("prometheus", prometheus_url(), "/-/ready"),
+        _http_ready("loki", loki_url(), "/ready"), kubernetes_probe())
     return {
         "kubernetes": {**kubernetes, "mode": "read-only observer", "detail": settings.k8s_namespace},
-        "prometheus": {"configured": bool(settings.prometheus_url), **prometheus, "detail": settings.prometheus_url or None},
-        "loki": {"configured": bool(settings.loki_url), **loki, "detail": settings.loki_url or None},
+        "prometheus": {"configured": bool(prometheus_url()), **prometheus, "detail": prometheus_url() or None},
+        "loki": {"configured": bool(loki_url()), **loki, "detail": loki_url() or None},
         "github": {"configured": bool(settings.github_token), "reachable": bool(settings.github_token)},
         "model": {"configured": bool(settings.llm_model and settings.llm_api_key),
                   "reachable": bool(settings.llm_model and settings.llm_api_key), "detail": settings.llm_model or None},
         "argocd": {"configured": False, "reachable": False, "mode": "read-only", "detail": settings.argocd_application},
-        "evaluator": {"configured": bool(settings.evaluator_url), "reachable": bool(settings.evaluator_url),
-                      "detail": "hidden-test evaluator (not part of this prototype)"},
+        "evaluator": {"configured": False, "reachable": False,
+                      "detail": "Independent hidden-test evaluator is not implemented; repository CI remains external"},
     }

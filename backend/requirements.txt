@@ -7,3 +7,4 @@ kubernetes>=32,<35
 langgraph>=0.2,<2
 litellm>=1.70,<2
 python-dotenv>=1,<2
+cryptography>=44,<51

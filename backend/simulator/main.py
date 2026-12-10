@@ -66,6 +66,10 @@ def _sha(content: str) -> str:
     return hashlib.sha1(content.encode("utf-8")).hexdigest()
 
 
+def _tree_sha(files: dict[str, str]) -> str:
+    return _sha(json.dumps(files, sort_keys=True, separators=(",", ":")))
+
+
 class World:
     def __init__(self) -> None:
         self.lock = threading.RLock()
@@ -77,7 +81,13 @@ class World:
             for service in SERVICES:
                 files[f"deploy/online-boutique/{service}.yaml"] = _manifest(service)
                 files[f"src/{service}/main.go"] = _source(service)
-            self.branches: dict[str, dict[str, Any]] = {"main": {"files": files, "sha": _sha("main-0")}}
+            main_sha = _sha("main-0")
+            main_tree = _tree_sha(files)
+            self.git_blobs: dict[str, str] = {}
+            self.git_trees: dict[str, dict[str, str]] = {main_tree: dict(files)}
+            self.git_commits: dict[str, dict[str, Any]] = {
+                main_sha: {"tree": main_tree, "parents": [], "message": "Synthetic baseline"}}
+            self.branches: dict[str, dict[str, Any]] = {"main": {"files": files, "sha": main_sha}}
             self.pulls: list[dict[str, Any]] = []
             self.faults: dict[str, dict[str, Any]] = {}
             self.pending_sync: float | None = None
@@ -330,10 +340,16 @@ def gh_repo(owner: str, repo: str):
 @app.get("/github/repos/{owner}/{repo}/contents/{path:path}")
 def gh_get_file(owner: str, repo: str, path: str, ref: str = "main"):
     with world.lock:
-        branch = world.branches.get(ref)
-        if not _repo_ok(owner, repo) or not branch or path not in branch["files"]:
+        # GitHub accepts both branch names and commit SHAs. Resolve a branch by its current
+        # object id too; this also keeps the in-memory world coherent when a test mutates a ref.
+        branch = world.branches.get(ref) or next((item for item in world.branches.values() if item["sha"] == ref), None)
+        files = branch["files"] if branch else None
+        if files is None:
+            commit = world.git_commits.get(ref)
+            files = world.git_trees.get(commit.get("tree")) if commit else None
+        if not _repo_ok(owner, repo) or not files or path not in files:
             return _gh_error(404, "Not Found")
-        content = branch["files"][path]
+        content = files[path]
     return {"type": "file", "path": path, "sha": _sha(content), "encoding": "base64",
             "content": base64.b64encode(content.encode("utf-8")).decode("ascii")}
 
@@ -364,6 +380,80 @@ def gh_get_ref(owner: str, repo: str, ref: str):
         return {"ref": f"refs/heads/{name}", "object": {"sha": world.branches[name]["sha"], "type": "commit"}}
 
 
+@app.get("/github/repos/{owner}/{repo}/git/commits/{sha}")
+def gh_get_git_commit(owner: str, repo: str, sha: str):
+    with world.lock:
+        commit = world.git_commits.get(sha) if _repo_ok(owner, repo) else None
+        if not commit:
+            return _gh_error(404, "Not Found")
+        return {"sha": sha, "tree": {"sha": commit["tree"]}, "parents": [{"sha": p} for p in commit["parents"]]}
+
+
+@app.post("/github/repos/{owner}/{repo}/git/blobs")
+async def gh_create_blob(owner: str, repo: str, request: Request):
+    body = await request.json()
+    if not _repo_ok(owner, repo) or body.get("encoding") != "utf-8" or not isinstance(body.get("content"), str):
+        return _gh_error(422, "Invalid blob")
+    content = body["content"]
+    sha = _sha("blob\x00" + content)
+    with world.lock:
+        world.git_blobs[sha] = content
+    return JSONResponse({"sha": sha, "size": len(content.encode("utf-8"))}, status_code=201)
+
+
+@app.post("/github/repos/{owner}/{repo}/git/trees")
+async def gh_create_tree(owner: str, repo: str, request: Request):
+    body = await request.json()
+    with world.lock:
+        if not _repo_ok(owner, repo) or body.get("base_tree") not in world.git_trees:
+            return _gh_error(422, "Base tree does not exist")
+        files = dict(world.git_trees[body["base_tree"]])
+        for entry in body.get("tree", []):
+            if (not isinstance(entry, dict) or entry.get("type") != "blob" or entry.get("mode") != "100644"
+                    or entry.get("sha") not in world.git_blobs or not entry.get("path")):
+                return _gh_error(422, "Invalid tree entry")
+            files[entry["path"]] = world.git_blobs[entry["sha"]]
+        sha = _tree_sha(files)
+        world.git_trees[sha] = files
+        return JSONResponse({"sha": sha, "tree": body.get("tree", [])}, status_code=201)
+
+
+@app.post("/github/repos/{owner}/{repo}/git/commits")
+async def gh_create_git_commit(owner: str, repo: str, request: Request):
+    body = await request.json()
+    tree_sha = body.get("tree")
+    parents = body.get("parents")
+    with world.lock:
+        if (not _repo_ok(owner, repo) or tree_sha not in world.git_trees or not isinstance(parents, list)
+                or len(parents) != 1 or parents[0] not in world.git_commits):
+            return _gh_error(422, "Invalid commit")
+        sha = _sha(json.dumps(body, sort_keys=True, separators=(",", ":")))
+        world.git_commits[sha] = {"tree": tree_sha, "parents": parents, "message": body.get("message", "")}
+    return JSONResponse({"sha": sha, "tree": {"sha": tree_sha}, "parents": [{"sha": p} for p in parents]}, status_code=201)
+
+
+@app.get("/github/repos/{owner}/{repo}/compare/{spec}")
+def gh_compare(owner: str, repo: str, spec: str):
+    try:
+        base_sha, head_sha = spec.split("...", 1)
+    except ValueError:
+        return _gh_error(422, "Compare must use base...head")
+    with world.lock:
+        base_commit = world.git_commits.get(base_sha) if _repo_ok(owner, repo) else None
+        head_commit = world.git_commits.get(head_sha) if _repo_ok(owner, repo) else None
+        if not base_commit or not head_commit:
+            return _gh_error(404, "Commit not found")
+        base_files = world.git_trees.get(base_commit["tree"], {})
+        head_files = world.git_trees.get(head_commit["tree"], {})
+        changes = []
+        for path in sorted(base_files.keys() | head_files.keys()):
+            if base_files.get(path) == head_files.get(path):
+                continue
+            status = "added" if path not in base_files else "removed" if path not in head_files else "modified"
+            changes.append({"filename": path, "status": status})
+        return {"status": "ahead", "total_commits": 1, "files": changes}
+
+
 @app.post("/github/repos/{owner}/{repo}/git/refs")
 async def gh_create_ref(owner: str, repo: str, request: Request):
     body = await request.json()
@@ -373,11 +463,31 @@ async def gh_create_ref(owner: str, repo: str, request: Request):
             return _gh_error(404, "Not Found")
         if name in world.branches:
             return _gh_error(422, "Reference already exists")
+        commit = world.git_commits.get(body.get("sha"))
+        tree = world.git_trees.get(commit.get("tree")) if commit else None
         source = next((b for b in world.branches.values() if b["sha"] == body.get("sha")), None)
-        if not source:
+        if tree is None and source is None:
             return _gh_error(422, "Object does not exist")
-        world.branches[name] = {"files": dict(source["files"]), "sha": source["sha"]}
-        return JSONResponse({"ref": f"refs/heads/{name}", "object": {"sha": source["sha"]}}, status_code=201)
+        files = dict(tree if tree is not None else source["files"])
+        sha = body["sha"]
+        world.branches[name] = {"files": files, "sha": sha}
+        return JSONResponse({"ref": f"refs/heads/{name}", "object": {"sha": sha}}, status_code=201)
+
+
+@app.patch("/github/repos/{owner}/{repo}/git/refs/{ref:path}")
+async def gh_update_ref(owner: str, repo: str, ref: str, request: Request):
+    body = await request.json()
+    name = ref.removeprefix("heads/")
+    with world.lock:
+        branch = world.branches.get(name)
+        commit = world.git_commits.get(body.get("sha"))
+        tree = world.git_trees.get(commit.get("tree")) if commit else None
+        if not _repo_ok(owner, repo) or not branch or tree is None:
+            return _gh_error(404, "Reference or commit not found")
+        if not commit.get("parents") or commit["parents"][0] != branch["sha"]:
+            return _gh_error(422, "Update is not a fast-forward")
+        world.branches[name] = {"files": dict(tree), "sha": body["sha"]}
+        return {"ref": f"refs/heads/{name}", "object": {"sha": body["sha"], "type": "commit"}}
 
 
 @app.get("/github/repos/{owner}/{repo}/pulls")
@@ -396,6 +506,8 @@ async def gh_create_pull(owner: str, repo: str, request: Request):
     with world.lock:
         if not _repo_ok(owner, repo) or body.get("head") not in world.branches or body.get("base") not in world.branches:
             return _gh_error(422, "Validation Failed: head or base branch does not exist")
+        if any(pull["head"] == body["head"] and pull["base"] == body["base"] for pull in world.pulls):
+            return _gh_error(422, "A pull request already exists for this head and base")
         number = len(world.pulls) + 1
         pr = {"number": number, "title": body.get("title", ""), "body": body.get("body", ""), "state": "open",
               "head": body["head"], "base": body["base"], "merged_at": None, "created_at": _now_iso(),
@@ -410,6 +522,32 @@ def gh_get_pull(owner: str, repo: str, number: int):
     with world.lock:
         pr = _find_pull(owner, repo, number)
         return _pull_json(pr) if pr else _gh_error(404, "Not Found")
+
+
+@app.get("/github/repos/{owner}/{repo}/commits/{sha}/check-runs")
+def gh_check_runs(owner: str, repo: str, sha: str):
+    with world.lock:
+        if not _repo_ok(owner, repo):
+            return _gh_error(404, "Not Found")
+        pr = next((item for item in world.pulls if item.get("head_sha") == sha), None)
+        if not pr:
+            return {"total_count": 0, "check_runs": []}
+        return {"total_count": 1, "check_runs": [{
+            "id": pr["number"], "name": "simulation-ci", "status": "completed", "conclusion": "success",
+            "html_url": pr["html_url"], "started_at": pr["created_at"], "completed_at": pr["created_at"]}]}
+
+
+@app.get("/github/repos/{owner}/{repo}/commits/{sha}/status")
+def gh_commit_status(owner: str, repo: str, sha: str):
+    with world.lock:
+        if not _repo_ok(owner, repo):
+            return _gh_error(404, "Not Found")
+        pr = next((item for item in world.pulls if item.get("head_sha") == sha), None)
+        if not pr:
+            return {"state": "pending", "total_count": 0, "statuses": []}
+        return {"state": "success", "total_count": 1, "statuses": [{
+            "context": "simulation-ci", "state": "success", "description": "Synthetic simulation check passed",
+            "target_url": pr["html_url"], "updated_at": pr["created_at"]}]}
 
 
 def _find_pull(owner: str, repo: str, number: int) -> dict[str, Any] | None:
@@ -435,7 +573,11 @@ def _merge(pr: dict[str, Any]) -> None:
     pr["base_snapshot"] = dict(main["files"])
     for path, (_, content) in _changed_files(pr).items():
         main["files"][path] = content
-    main["sha"] = _sha(main["sha"] + str(pr["number"]))
+    parent_sha = main["sha"]
+    main["sha"] = _sha(parent_sha + str(pr["number"]))
+    tree_sha = _tree_sha(main["files"])
+    world.git_trees[tree_sha] = dict(main["files"])
+    world.git_commits[main["sha"]] = {"tree": tree_sha, "parents": [parent_sha], "message": f"Merge PR #{pr['number']}"}
     pr.update({"state": "closed", "merged_at": _now_iso()})
     world.pending_sync = time.time() + SYNC_DELAY_SECONDS
 

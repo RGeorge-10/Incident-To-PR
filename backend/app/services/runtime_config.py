@@ -4,10 +4,11 @@ import json
 import re
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
 from ..config import settings
-from ..database import get_app_setting
+from ..database import current_owner, get_app_setting, set_app_settings
 
 SERVICE_NAME = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 
@@ -33,10 +34,84 @@ def normalize_github_repository(value: str) -> str:
 
 
 def repository_config() -> dict[str, str]:
+    owner = current_owner()
     return {
-        "code_repository": get_app_setting("code_repository", settings.github_code_repository),
-        "gitops_repository": get_app_setting("gitops_repository", settings.github_gitops_repository),
+        "code_repository": get_app_setting("code_repository", "" if owner else settings.github_code_repository),
+        "gitops_repository": get_app_setting("gitops_repository", "" if owner else settings.github_gitops_repository),
     }
+
+
+def code_base_branch() -> str:
+    return get_app_setting("code_base_branch", settings.github_base_branch)
+
+
+def gitops_base_branch() -> str:
+    return get_app_setting("gitops_base_branch", settings.github_base_branch)
+
+
+def active_repository_context(service: str = "") -> dict[str, Any]:
+    repos = repository_config()
+    code_repo = repos["code_repository"]
+    profile = repository_context_profile(code_repo)
+    code_files = (code_context_files(service) if profile.get("use_service_context_map")
+                  else for_service(tuple(profile.get("code_context_files", [])), service))
+    profile["code_context_files"] = list(code_files)
+    for field in ("code_allowed_paths", "infra_context_files", "infra_allowed_paths"):
+        profile[field] = list(for_service(tuple(profile.get(field, [])), service))
+    # Resolve service-map lookups and templates at incident creation, so editing configuration
+    # later cannot change this incident's source files or allowed edit paths.
+    profile["use_service_context_map"] = False
+    return {"code_repository": code_repo, "gitops_repository": repos["gitops_repository"],
+            "code_base_branch": code_base_branch(), "gitops_base_branch": gitops_base_branch(), **profile}
+
+
+def repository_context_profile(code_repository: str = "") -> dict[str, Any]:
+    code_repository = code_repository or repository_config()["code_repository"]
+    raw = get_app_setting(f"repository_context:{code_repository.lower()}", "") if code_repository else ""
+    if raw:
+        try:
+            profile = json.loads(raw)
+            if isinstance(profile, dict):
+                return {"code_context_files": profile.get("code_context_files", []),
+                        "code_allowed_paths": profile.get("code_allowed_paths", []),
+                        "infra_context_files": profile.get("infra_context_files", []),
+                        "infra_allowed_paths": profile.get("infra_allowed_paths", []),
+                        "repository_context_customized": True,
+                        "code_context_files_customized": bool(profile.get("code_context_files_customized", True)),
+                        "use_service_context_map": bool(profile.get("use_service_context_map", False))}
+        except (TypeError, ValueError):
+            pass
+    return {"code_context_files": list(settings.code_context_files), "code_allowed_paths": list(settings.code_allowed_paths),
+            "infra_context_files": list(settings.infra_context_files), "infra_allowed_paths": list(settings.infra_allowed_paths),
+            "repository_context_customized": False, "code_context_files_customized": False,
+            "use_service_context_map": code_repository.lower() == "sim-lab/online-boutique"
+            or code_repository.lower().endswith("/microservices-demo")}
+
+
+def save_repository_context_profile(code_repository: str, profile: dict[str, Any]) -> None:
+    set_app_settings({f"repository_context:{code_repository.lower()}": json.dumps(profile, separators=(",", ":"))})
+
+
+def clean_repository_paths(values: list[str] | None, fallback: tuple[str, ...], field: str) -> list[str]:
+    if values is None:
+        return list(fallback)
+    cleaned: list[str] = []
+    for raw in values:
+        if not isinstance(raw, str):
+            raise ValueError(f"{field} entries must be text paths")
+        path = raw.strip().replace("\\", "/")
+        if path.startswith("/"):
+            raise ValueError(f"{field} contains an unsafe or empty path")
+        path = path.strip("/")
+        parts = path.split("/")
+        if (not path or len(path) > 500 or "\x00" in path or ":" in path or ".." in parts
+                or any(part in {"", "."} for part in parts)):
+            raise ValueError(f"{field} contains an unsafe or empty path")
+        if path not in cleaned:
+            cleaned.append(path)
+    if not cleaned:
+        raise ValueError(f"Set at least one path in {field}")
+    return cleaned
 
 
 def auto_monitor_config() -> dict[str, bool]:

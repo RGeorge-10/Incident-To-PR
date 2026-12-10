@@ -16,11 +16,12 @@ litellm.drop_params = True
 litellm.telemetry = False
 
 from ..config import settings
+from ..connection_settings import connection_value
 from ..integrations.github import GitHubClient, GitHubError
 from ..integrations.telemetry import kubernetes_evidence, loki_evidence, prometheus_evidence
 from ..database import add_event
 from .policy import RULE_VERSION, SECRET_PATTERNS, validate_proposal
-from .runtime_config import code_context_files, for_service, repository_config
+from .runtime_config import for_service
 
 
 class IncidentState(TypedDict, total=False):
@@ -104,13 +105,17 @@ session_model: dict[str, str] = {}
 def active_model() -> tuple[str, str, str]:
     if session_model:
         return session_model["model"], session_model["api_key"], ""
-    return settings.llm_model, settings.llm_api_key, settings.llm_api_base
+    return (connection_value("llm_model", settings.llm_model),
+            connection_value("llm_api_key", settings.llm_api_key),
+            connection_value("llm_api_base", settings.llm_api_base))
 
 
-async def check_model(model: str, api_key: str) -> None:
+async def check_model(model: str, api_key: str, api_base: str = "") -> None:
     """One tiny request to confirm the model id and key work. Raises the provider error otherwise."""
     kwargs: dict[str, Any] = {"model": model, "api_key": api_key, "max_tokens": 512, "timeout": 30,
                               "messages": [{"role": "user", "content": "Reply with the single word: ok"}]}
+    if api_base:
+        kwargs["api_base"] = api_base
     temperature = _temperature_for(model)
     if temperature is not None:
         kwargs["temperature"] = temperature
@@ -205,6 +210,38 @@ def _evidence_brief(evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return brief
 
 
+def _service_match(value: Any, service: str) -> bool:
+    name = str(value or "").lower()
+    expected = service.lower()
+    return name == expected or name.startswith(expected + "-")
+
+
+def _has_usable_telemetry(item: dict[str, Any], service: str) -> bool:
+    if item.get("error"):
+        return False
+    source = item.get("source")
+    if source == "prometheus":
+        for query in item.get("items", []):
+            if not isinstance(query, dict) or not isinstance(query.get("result"), list) or not query["result"]:
+                continue
+            if query.get("name") != "configured_query":
+                return True  # The built-in queries constrain deployment/pod labels to this service.
+            for row in query["result"]:
+                labels = row.get("metric", {}) if isinstance(row, dict) else {}
+                if isinstance(labels, dict) and any(_service_match(labels.get(key), service)
+                                                    for key in ("service", "deployment", "pod", "app", "job")):
+                    return True
+        return False
+    if source == "loki":
+        return any(isinstance(line, dict) and any(_service_match(line.get(key), service)
+                   for key in ("service", "deployment", "pod", "app")) for line in item.get("items", []))
+    if source == "kubernetes":
+        return any(isinstance(row, dict) and _service_match(row.get("name"), service)
+                   for key in ("deployments", "pods") for row in item.get(key, [])) or any(
+            isinstance(row, dict) and _service_match(row.get("object"), service) for row in item.get("events", []))
+    return False
+
+
 async def gather_evidence(state: IncidentState) -> dict[str, Any]:
     incident = state["incident"]
     service = incident["service"]
@@ -219,14 +256,26 @@ async def gather_evidence(state: IncidentState) -> dict[str, Any]:
     ]
     evidence = _redact(evidence)
     add_event(incident["id"], "observer", "evidence.collected", {
-        "sources": [{"id": e["id"], "source": e.get("source"), "ok": not e.get("error")} for e in evidence]})
+        "sources": [{"id": e["id"], "source": e.get("source"),
+                     "usable_for_diagnosis": (e.get("source") == "incident_report"
+                                              or _has_usable_telemetry(e, service)),
+                     "error": e.get("error")} for e in evidence]})
     return {"evidence": evidence}
 
 
 async def diagnose(state: IncidentState) -> dict[str, Any]:
     incident = state["incident"]
     evidence = state.get("evidence", [])
-    telemetry = [e for e in evidence if e.get("source") != "incident_report" and not e.get("error")]
+    telemetry = [e for e in evidence if _has_usable_telemetry(e, incident["service"])]
+    if not telemetry:
+        answer = {"root_cause": "The connected runtime returned no service-specific observations.",
+                  "fault_class": "UNKNOWN", "confidence": 0.0, "evidence_ids": [],
+                  "contradictions": [], "missing_evidence": ["matching Prometheus, Loki, or Kubernetes data"],
+                  "rationale": "A symptom report without service-matched runtime evidence cannot support an automated repair.",
+                  "guard": "No service-specific telemetry was found; escalated without sending a diagnosis request to the model"}
+        add_event(incident["id"], "diagnoser", "diagnosis.completed", {
+            "fault_class": "UNKNOWN", "confidence": 0.0, "evidence_ids": [], "guard": answer["guard"]})
+        return {"diagnosis": answer}
     prompt = {"incident": {"service": incident["service"], "summary": incident["summary"]},
               "evidence": _evidence_brief(evidence)}
     answer = await _model_json(
@@ -254,21 +303,38 @@ async def diagnose(state: IncidentState) -> dict[str, Any]:
 
 async def decide(state: IncidentState) -> dict[str, Any]:
     incident, diagnosis = state["incident"], state["diagnosis"]
+    fault_class = diagnosis.get("fault_class")
+    diagnosis_confidence = _confidence(diagnosis.get("confidence"))
+    if fault_class in {"AMBIGUOUS", "UNKNOWN"} or diagnosis_confidence < MIN_CONFIDENCE:
+        rationale = "Diagnosis is uncertain or lacks service-specific evidence; human investigation is required."
+        answer = {"action": "ESCALATE_HUMAN", "confidence": diagnosis_confidence,
+                  "rationale": rationale, "evidence_ids": list(diagnosis.get("evidence_ids") or []),
+                  "overridden_by_guard": ["Uncertain diagnoses cannot authorize an automated repair"]}
+        add_event(incident["id"], "decider", "decision.made", {
+            "action": answer["action"], "guards": answer["overridden_by_guard"]})
+        return {"decision": answer}
     answer = await _model_json(
         "You are the Decider. Select exactly one action: INFRA_FIX, CODE_FIX, ROLLBACK, ESCALATE_HUMAN. Select ESCALATE_HUMAN if confidence is below 0.65, diagnosis is ambiguous/unknown, evidence conflicts, or rollback safety is not established. Never invent permissions. Return JSON {action, confidence, rationale, evidence_ids}.",
         _bounded_json({"incident": {"service": incident["service"], "summary": incident["summary"]},
                        "diagnosis": diagnosis}, 20000),
         incident["id"], "decider")
     action = answer.get("action")
+    answer["confidence"] = _confidence(answer.get("confidence"))
+    cited = answer.get("evidence_ids") if isinstance(answer.get("evidence_ids"), list) else []
+    diagnosis_ids = set(diagnosis.get("evidence_ids") or [])
+    answer["evidence_ids"] = [value for value in cited if isinstance(value, str) and value in diagnosis_ids]
     overrides: list[str] = []
     if not isinstance(action, str) or action not in ACTIONS:
         overrides.append(f"Model returned an unknown action ({str(action)[:40]!r})")
         action = "ESCALATE_HUMAN"
-    fault_class = diagnosis.get("fault_class")
     if action != "ESCALATE_HUMAN":
         # Deterministic guards: the model cannot talk its way past a weak or mismatched diagnosis.
         if diagnosis.get("confidence", 0) < MIN_CONFIDENCE:
             overrides.append(f"Diagnosis confidence is below {MIN_CONFIDENCE}")
+        elif answer["confidence"] < MIN_CONFIDENCE:
+            overrides.append(f"Decision confidence is below {MIN_CONFIDENCE}")
+        elif not answer["evidence_ids"]:
+            overrides.append("Decision cites no evidence from the diagnosis")
         elif fault_class in {"AMBIGUOUS", "UNKNOWN"}:
             overrides.append(f"Diagnosis fault class is {fault_class}")
         elif (action, fault_class) in {("INFRA_FIX", "CODE"), ("CODE_FIX", "INFRA")}:
@@ -283,21 +349,28 @@ async def decide(state: IncidentState) -> dict[str, Any]:
     return {"decision": answer}
 
 
-def _repository_for(action: str, service: str) -> tuple[str, tuple[str, ...]]:
-    repos = repository_config()
+def _repository_for(action: str, service: str, context: dict[str, Any] | None = None) -> tuple[str, str, tuple[str, ...]]:
+    context = context or {}
     if action == "INFRA_FIX":
-        return repos["gitops_repository"], for_service(settings.infra_context_files, service)
+        return (context.get("gitops_repository", ""),
+                context.get("gitops_base_branch", ""),
+                for_service(tuple(context.get("infra_context_files", [])), service))
     if action == "CODE_FIX":
-        return repos["code_repository"], code_context_files(service)
-    return "", ()
+        source_paths = for_service(tuple(context.get("code_context_files", [])), service)
+        return (context.get("code_repository", ""),
+                context.get("code_base_branch", ""), source_paths)
+    return "", "", ()
 
 
 async def engineer(state: IncidentState) -> dict[str, Any]:
     incident = state["incident"]
     action = state["decision"]["action"]
-    repository, paths = _repository_for(action, incident["service"])
+    repository, base_branch, paths = _repository_for(action, incident["service"], incident.get("repository_context"))
     if not repository:
-        return {"patches": [], "workflow_error": f"No repository is connected for {action}; diagnosis is retained but no patch can be proposed"}
+        return {"patches": [], "workflow_error": f"This incident has no pinned repository for {action}; create a new incident after connecting a repository"}
+    if not base_branch:
+        return {"patches": [], "repository": repository,
+                "workflow_error": "This incident has no pinned target branch; create a new incident after connecting a repository"}
     if not paths:
         return {"patches": [], "repository": repository,
                 "workflow_error": f"No repository context file is configured for service {incident['service']!r}"}
@@ -306,7 +379,7 @@ async def engineer(state: IncidentState) -> dict[str, Any]:
         github = GitHubClient()
         for path in paths:
             try:
-                files.append(await github.get_file(repository, settings.github_base_branch, path))
+                files.append(await github.get_file(repository, base_branch, path))
             except GitHubError as exc:
                 if exc.status != 404:
                     raise
@@ -316,7 +389,7 @@ async def engineer(state: IncidentState) -> dict[str, Any]:
                 "workflow_error": f"Repository context unavailable; diagnosis is retained but no patch can be proposed: {exc}"}
     if not files:
         return {"patches": [], "repository": repository,
-                "workflow_error": f"None of the configured context files exist in {repository}@{settings.github_base_branch}: {', '.join(missing)}"}
+                "workflow_error": f"None of the configured context files exist in {repository}@{base_branch}: {', '.join(missing)}"}
     prompt = {"action": action, "incident": {"service": incident["service"], "summary": incident["summary"]},
               "diagnosis": state["diagnosis"],
               "constraints": ("Change only spec.replicas of the Deployment (integer 1-10)." if action == "INFRA_FIX"
@@ -338,7 +411,7 @@ async def engineer(state: IncidentState) -> dict[str, Any]:
                         "base_content": source["content"]})
     add_event(incident["id"], "engineer", "proposal.generated", {
         "repository": repository, "files": [p["path"] for p in patches], "ignored_out_of_scope_entries": ignored})
-    result: dict[str, Any] = {"patches": patches, "repository": repository,
+    result: dict[str, Any] = {"patches": patches, "repository": repository, "base_branch": base_branch,
                               "engineer_summary": str(answer.get("summary", ""))[:2000],
                               "rollback_plan": str(answer.get("rollback_plan", ""))[:2000]}
     if ignored:
@@ -348,8 +421,13 @@ async def engineer(state: IncidentState) -> dict[str, Any]:
 
 def gate(state: IncidentState) -> dict[str, Any]:
     incident = state["incident"]
-    policy = validate_proposal(state.get("decision", {}), state.get("patches", []), incident["service"])
-    if not settings.github_token:
+    context = incident.get("repository_context") or {}
+    action = (state.get("decision") or {}).get("action")
+    field = "infra_allowed_paths" if action == "INFRA_FIX" else "code_allowed_paths"
+    configured_paths = context.get(field)
+    policy = validate_proposal(state.get("decision", {}), state.get("patches", []), incident["service"],
+                               tuple(configured_paths) if isinstance(configured_paths, list) else ())
+    if not GitHubClient.connected():
         policy["allowed"] = False
         policy["reasons"].append("GitHub integration is not configured")
     add_event(incident["id"], "policy-gate", "policy.evaluated", {

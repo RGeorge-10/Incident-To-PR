@@ -1,10 +1,11 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { put } from "../lib/api";
+import { api, put } from "../lib/api";
 import { ago } from "../lib/format";
-import type { Configuration, Integrations, Policy } from "../lib/types";
+import type { Configuration, GitHubRepository, Integrations, Policy } from "../lib/types";
 import { Badge, Card, Icon } from "./ui";
+import { ConnectionSettingsCard } from "./ConnectionSettingsCard";
 
 type Props = {
   configuration: Configuration | null; integrations: Integrations; policy: Policy | null; busy: boolean;
@@ -12,13 +13,22 @@ type Props = {
 };
 
 const NAMES: Record<string, string> = { kubernetes: "Kubernetes", prometheus: "Prometheus", loki: "Loki", github: "GitHub", model: "Model provider", argocd: "Argo CD", evaluator: "Hidden-test evaluator" };
+const pathList = (text: string) => text.split(/[\n,]/).map(path => path.trim()).filter(Boolean);
 
 export function Setup({ configuration, integrations, policy, busy, run }: Props) {
   const [codeUrl, setCodeUrl] = useState("");
   const [gitopsUrl, setGitopsUrl] = useState("");
+  const [githubRepos, setGithubRepos] = useState<GitHubRepository[]>([]);
+  const [repoListError, setRepoListError] = useState("");
+  const [repoListLoading, setRepoListLoading] = useState(false);
+  const [codeFiles, setCodeFiles] = useState("");
+  const [codePaths, setCodePaths] = useState("");
+  const [infraFiles, setInfraFiles] = useState("");
+  const [infraPaths, setInfraPaths] = useState("");
   const [enabled, setEnabled] = useState(false);
   const [autoAnalyze, setAutoAnalyze] = useState(false);
   const reposLoaded = useRef(false);
+  const configurationRepo = useRef("");
   const monitorDirty = useRef(false);
 
   useEffect(() => {
@@ -28,13 +38,55 @@ export function Setup({ configuration, integrations, policy, busy, run }: Props)
       setGitopsUrl(configuration.gitops_repository && configuration.gitops_repository !== configuration.code_repository ? `https://github.com/${configuration.gitops_repository}` : "");
       reposLoaded.current = true;
     }
+    if (configuration.code_repository && configurationRepo.current !== configuration.code_repository) {
+      configurationRepo.current = configuration.code_repository;
+      setCodeFiles(configuration.repository_context.code_context_files.join("\n"));
+      setCodePaths(configuration.repository_context.code_allowed_paths.join("\n"));
+      setInfraFiles(configuration.repository_context.infra_context_files.join("\n"));
+      setInfraPaths(configuration.repository_context.infra_allowed_paths.join("\n"));
+    }
     if (!monitorDirty.current) { setEnabled(configuration.monitoring.enabled); setAutoAnalyze(configuration.monitoring.auto_analyze); }
   }, [configuration]);
 
+  useEffect(() => {
+    if (!configuration?.github_connected) { setGithubRepos([]); setRepoListError(""); return; }
+    let current = true;
+    setRepoListLoading(true);
+    api<GitHubRepository[]>("/api/v1/github/repositories")
+      .then(items => { if (current) { setGithubRepos(items); setRepoListError(""); } })
+      .catch(error => { if (current) setRepoListError(error instanceof Error ? error.message : "Could not load GitHub repositories"); })
+      .finally(() => { if (current) setRepoListLoading(false); });
+    return () => { current = false; };
+  }, [configuration?.github_connected]);
+
   const saveRepositories = (event: FormEvent) => {
     event.preventDefault();
-    void run(configuration?.github_token_configured ? "Repositories saved and verified with the server token." : "Repositories saved. Access will be verified once GITHUB_TOKEN is configured.",
-      () => put("/api/v1/configuration/repositories", { code_repository_url: codeUrl, gitops_repository_url: gitopsUrl }));
+    void run(configuration?.github_connected ? "Repository access verified and selected." : "Repository saved. Access will be verified after GitHub is connected.",
+      () => put("/api/v1/configuration/repositories", {
+        code_repository_url: codeUrl, gitops_repository_url: gitopsUrl,
+        code_context_files: pathList(codeFiles), code_allowed_paths: pathList(codePaths),
+        infra_context_files: pathList(infraFiles), infra_allowed_paths: pathList(infraPaths),
+      }));
+  };
+  const connectGitHub = () => { window.location.assign("/api/v1/github/connect"); };
+  const disconnectGitHub = () => void run("GitHub disconnected from this dashboard.", () => api("/api/v1/github/connection", { method: "DELETE" }));
+  const refreshRepositories = () => {
+    setRepoListLoading(true);
+    void api<GitHubRepository[]>("/api/v1/github/repositories")
+      .then(items => { setGithubRepos(items); setRepoListError(""); })
+      .catch(error => setRepoListError(error instanceof Error ? error.message : "Could not load GitHub repositories"))
+      .finally(() => setRepoListLoading(false));
+  };
+  const loadRepositoryProfile = (url: string) => {
+    setCodeUrl(url);
+    const repository = url.replace(/^https:\/\/github\.com\//, "");
+    if (!repository) return;
+    void api<Configuration["repository_context"]>(`/api/v1/configuration/repository-context?code_repository=${encodeURIComponent(repository)}`)
+      .then(profile => {
+        setCodeFiles(profile.code_context_files.join("\n")); setCodePaths(profile.code_allowed_paths.join("\n"));
+        setInfraFiles(profile.infra_context_files.join("\n")); setInfraPaths(profile.infra_allowed_paths.join("\n"));
+      })
+      .catch(error => setRepoListError(error instanceof Error ? error.message : "Could not load repository settings"));
   };
   const saveMonitoring = (event: FormEvent) => {
     event.preventDefault();
@@ -44,11 +96,11 @@ export function Setup({ configuration, integrations, policy, busy, run }: Props)
 
   const argo = integrations.argocd;
   const steps: Array<{ done: boolean; title: string; help: string }> = [
-    { done: Boolean(integrations.prometheus?.reachable), title: "Telemetry reachable", help: "Run the lab and port-forwards so Prometheus (and Loki) answer on localhost." },
-    { done: Boolean(configuration?.model_configured), title: "Model provider key", help: "Set LLM_MODEL and LLM_API_KEY in .env, then restart the API." },
-    { done: Boolean(configuration?.github_token_configured), title: "GitHub token", help: "Fine-grained token with Contents + Pull requests read/write on your fork, as GITHUB_TOKEN in .env." },
+    { done: Boolean(integrations.prometheus?.reachable), title: "Telemetry reachable", help: "Enter API-reachable Prometheus and Loki service URLs in the Connections card." },
+    { done: Boolean(configuration?.model_configured), title: "Model provider key", help: "Save a model ID and API key in the Connections card." },
+    { done: Boolean(configuration?.github_connected), title: "GitHub connected", help: "Install the GitHub App on your account and grant access only to repositories you choose." },
     { done: Boolean(configuration?.code_repository), title: "Repositories connected", help: "Paste your Online Boutique fork below. One repository can serve code and GitOps." },
-    { done: Boolean(argo?.configured && argo.reachable), title: "Argo CD application", help: "Set GITHUB_GITOPS_REPOSITORY and re-run lab-up so Argo CD deploys from your fork after a merge." },
+    { done: Boolean(argo?.configured && argo.reachable), title: "Argo CD application", help: "Configure read-only Argo CD access in the Connections card, or grant the API pod read-only Kubernetes access." },
   ];
   const ready = steps.filter(s => s.done).length;
 
@@ -60,14 +112,55 @@ export function Setup({ configuration, integrations, policy, busy, run }: Props)
       </li>)}</ol>
     </Card>
 
-    <Card eyebrow="Repository onboarding" title="Connect your code and GitOps repositories">
-      <p className="muted">Paste GitHub links. The server uses its own token to verify access — credentials are never typed into or sent from this page.</p>
-      <form className="form" onSubmit={saveRepositories}>
-        <label>Application code repository<input required value={codeUrl} onChange={e => setCodeUrl(e.target.value)} placeholder="https://github.com/you/microservices-demo" /></label>
-        <label>GitOps repository <em>optional — defaults to the code repository</em><input value={gitopsUrl} onChange={e => setGitopsUrl(e.target.value)} placeholder="https://github.com/you/online-boutique-gitops" /></label>
-        <button className="btn primary" disabled={busy}>Save repositories<Icon name="arrow" size={16} /></button>
-      </form>
-      <p className="fine">Base branch <code>{configuration?.base_branch || "main"}</code> · manifests are read from <code>{policy?.infra_context_files?.join(", ") || "—"}</code></p>
+    <ConnectionSettingsCard configuration={configuration} run={run} />
+
+    <Card eyebrow="Repository onboarding" title="Connect GitHub and choose repos">
+      <p className="muted">Install the GitHub App on your account, then grant it access to selected repositories. The dashboard never asks for your SSH private key. Repository access uses short-lived GitHub App tokens.</p>
+      {!configuration?.github_app_connected && configuration?.github_app_configured &&
+        <button type="button" className="btn primary" onClick={connectGitHub}>Connect GitHub<Icon name="arrow" size={16} /></button>}
+      {!configuration?.github_connected && !configuration?.github_app_configured &&
+        <p className="fine">Configure GITHUB_APP_ID, GITHUB_APP_SLUG, GITHUB_APP_PRIVATE_KEY_PATH, and the installation callback URL on this instance first. Remote deployments also need GitHub OAuth client credentials and an allowed-user list.</p>}
+      {configuration?.github_connected && <>
+        <div className="row"><Badge tone="ok">{configuration.github_app_connected ? `GitHub App · ${configuration.github_installation_owner || "connected"}` : "Legacy GitHub token"}</Badge>
+          {configuration.github_app_connected && <button type="button" className="btn ghost small" onClick={connectGitHub}>Manage GitHub access</button>}
+          <button type="button" className="btn ghost small" onClick={refreshRepositories} disabled={repoListLoading}>{repoListLoading ? "Loading…" : "Refresh repos"}</button>
+          {configuration.github_app_connected && <button type="button" className="btn quiet small" onClick={disconnectGitHub} disabled={busy}>Disconnect App</button>}
+        </div>
+        {repoListError && <p className="fine tone-bad">{repoListError}</p>}
+        <form className="form" onSubmit={saveRepositories}>
+          {githubRepos.length > 0 ? <>
+            <label>Application code repository<select required value={codeUrl} onChange={e => loadRepositoryProfile(e.target.value)}>
+              <option value="">Choose a repository…</option>{githubRepos.map(repo => <option key={repo.id} value={`https://github.com/${repo.full_name}`}>{repo.full_name}{repo.private ? " · private" : ""}</option>)}
+            </select></label>
+            <label>GitOps repository <em>optional — defaults to the code repository</em><select value={gitopsUrl} onChange={e => setGitopsUrl(e.target.value)}>
+              <option value="">Same as code repository</option>{githubRepos.map(repo => <option key={repo.id} value={`https://github.com/${repo.full_name}`}>{repo.full_name}{repo.private ? " · private" : ""}</option>)}
+            </select></label>
+          </> : <p className="fine">No repositories are available to this installation yet. Use Manage GitHub access to select repositories, then refresh this list.</p>}
+          <label>Source files to give the repair agent <em>one repository path per line; use $service for the runtime service name</em>
+            <textarea value={codeFiles} onChange={e => setCodeFiles(e.target.value)} rows={3} placeholder="src/$service/main.py" />
+          </label>
+          <label>Code paths the repair agent may change <em>directory prefixes; keep this narrow</em>
+            <textarea value={codePaths} onChange={e => setCodePaths(e.target.value)} rows={2} placeholder="src/$service/" />
+          </label>
+          <label>Infrastructure manifests to provide <em>optional; needed only for infrastructure proposals</em>
+            <textarea value={infraFiles} onChange={e => setInfraFiles(e.target.value)} rows={2} placeholder="deploy/$service.yaml" />
+          </label>
+          <label>Infrastructure paths the repair agent may change
+            <textarea value={infraPaths} onChange={e => setInfraPaths(e.target.value)} rows={2} placeholder="deploy/" />
+          </label>
+          <button className="btn primary" disabled={busy || !codeUrl}>Use selected repositories<Icon name="arrow" size={16} /></button>
+        </form>
+      </>}
+      {!configuration?.github_connected && configuration?.github_token_configured && <form className="form" onSubmit={saveRepositories}>
+        <label>Application code repository<input required value={codeUrl} onChange={e => setCodeUrl(e.target.value)} placeholder="https://github.com/you/your-service" /></label>
+        <label>GitOps repository <em>optional — defaults to the code repository</em><input value={gitopsUrl} onChange={e => setGitopsUrl(e.target.value)} placeholder="https://github.com/you/your-gitops" /></label>
+        <label>Source files for the repair agent<textarea value={codeFiles} onChange={e => setCodeFiles(e.target.value)} rows={3} placeholder="src/$service/main.py" /></label>
+        <label>Code paths the repair agent may change<textarea value={codePaths} onChange={e => setCodePaths(e.target.value)} rows={2} placeholder="src/$service/" /></label>
+        <label>Infrastructure manifests<textarea value={infraFiles} onChange={e => setInfraFiles(e.target.value)} rows={2} placeholder="deploy/$service.yaml" /></label>
+        <label>Infrastructure paths the repair agent may change<textarea value={infraPaths} onChange={e => setInfraPaths(e.target.value)} rows={2} placeholder="deploy/" /></label>
+        <button className="btn primary" disabled={busy}>Save repository<Icon name="arrow" size={16} /></button>
+      </form>}
+      <p className="fine">Base branch <code>{configuration?.base_branch || "main"}</code> · GitOps branch <code>{configuration?.gitops_base_branch || "main"}</code> · manifests from <code>{policy?.infra_context_files?.join(", ") || "—"}</code></p>
     </Card>
 
     <Card eyebrow="Automatic detection" title="Monitor the connected runtime"
@@ -75,7 +168,7 @@ export function Setup({ configuration, integrations, policy, busy, run }: Props)
       <p className="muted">Polls Prometheus every {configuration?.monitoring.poll_seconds ?? 30}s in <code>{configuration?.namespace || "online-boutique"}</code> for unavailable replicas, CrashLoopBackOff and repeated restarts. {configuration?.monitoring.consecutive_polls ?? 2} consecutive unhealthy polls open one deduplicated incident.</p>
       <form className="form" onSubmit={saveMonitoring}>
         <label className="switch"><input type="checkbox" checked={enabled} onChange={e => { monitorDirty.current = true; setEnabled(e.target.checked); }} /><i /><span><b>Automatic detection</b><small>Opens incidents from sustained runtime health signals.</small></span></label>
-        <label className={`switch ${!enabled || !configuration?.model_configured ? "disabled" : ""}`}><input type="checkbox" checked={enabled && autoAnalyze} disabled={!enabled || !configuration?.model_configured} onChange={e => { monitorDirty.current = true; setAutoAnalyze(e.target.checked); }} /><i /><span><b>Automatic analysis</b><small>{configuration?.model_configured ? "Runs diagnosis and proposal for each detected incident. It always stops at human review." : "Needs a model key (LLM_API_KEY) first."}</small></span></label>
+        <label className={`switch ${!enabled || !configuration?.model_configured ? "disabled" : ""}`}><input type="checkbox" checked={enabled && autoAnalyze} disabled={!enabled || !configuration?.model_configured} onChange={e => { monitorDirty.current = true; setAutoAnalyze(e.target.checked); }} /><i /><span><b>Automatic analysis</b><small>{configuration?.model_configured ? "Runs diagnosis and proposal for each detected incident. It always stops at human review." : "Configure a model ID and API key in the Connections card first."}</small></span></label>
         <button className="btn primary" disabled={busy}>Apply monitoring settings</button>
       </form>
       {configuration?.monitoring.enabled && <p className="fine">Last poll {configuration.monitoring.last_poll.at ? ago(configuration.monitoring.last_poll.at) : "pending"}{configuration.monitoring.last_poll.ok === false ? ` · failed: ${configuration.monitoring.last_poll.error}` : ` · watching ${configuration.monitoring.last_poll.watched} deployments`}</p>}

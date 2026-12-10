@@ -4,8 +4,7 @@ $Root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'common.ps1')
 Add-ProjectToolPaths
 $Context = 'kind-incident-to-pr'
-docker --context desktop-linux info *> $null
-if ($LASTEXITCODE -ne 0) { throw 'Docker engine is unavailable. Start Docker Desktop, then rerun this script.' }
+Assert-DockerEngine -DockerPath (Get-Command docker -ErrorAction Stop).Source -Context 'desktop-linux'
 if (-not (kind get clusters | Select-String '^incident-to-pr$')) {
     kind create cluster --config (Join-Path $Root 'lab\kind-config.yaml') --wait 5m
 }
@@ -52,22 +51,13 @@ if (-not $gitopsRepository) {
     $python = Join-Path $Root '.venv\Scripts\python.exe'
     $database = Join-Path $Root 'data\incident-to-pr.sqlite3'
     if ((Test-Path $python) -and (Test-Path $database)) {
-        $gitopsRepository = & $python (Join-Path $PSScriptRoot 'read-app-setting.py') $database 'gitops_repository'
-        $gitopsRepository = $gitopsRepository.Trim()
+        $storedRepository = & $python (Join-Path $PSScriptRoot 'read-app-setting.py') $database 'gitops_repository'
+        $gitopsRepository = if ($storedRepository) { $storedRepository.Trim() } else { '' }
     }
 }
 if ($gitopsRepository) {
     if ($gitopsRepository -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'GITHUB_GITOPS_REPOSITORY must be owner/repository.' }
     $repoUrl = "https://github.com/$gitopsRepository.git"
-    if ($dotenv['GITHUB_ARGOCD_READ_TOKEN']) {
-        $repoSecret = @{
-            apiVersion='v1'; kind='Secret'
-            metadata=@{ name='incident-to-pr-gitops-repository'; namespace='argocd'; labels=@{'argocd.argoproj.io/secret-type'='repository'} }
-            stringData=@{ type='git'; url=$repoUrl; username='x-access-token'; password=$dotenv['GITHUB_ARGOCD_READ_TOKEN'] }
-        } | ConvertTo-Json -Depth 10 -Compress
-        $repoSecret | kubectl --context $Context apply --server-side --force-conflicts -f -
-        if ($LASTEXITCODE -ne 0) { throw 'Could not configure the read-only GitOps repository credential in Argo CD.' }
-    }
     $revision = if ($dotenv['GITHUB_BASE_BRANCH']) { $dotenv['GITHUB_BASE_BRANCH'] } else { 'main' }
     $application = @{
         apiVersion='argoproj.io/v1alpha1'; kind='Application'

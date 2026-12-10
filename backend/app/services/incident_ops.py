@@ -7,7 +7,6 @@ from typing import Any
 from ..config import settings
 from ..database import add_event, get_incident, now_iso, save_incident
 from .policy import RULE_VERSION
-from .runtime_config import repository_config
 from .workflow import ModelError, WorkflowUnavailable, analyze_incident
 
 logger = logging.getLogger(__name__)
@@ -49,7 +48,6 @@ async def _execute(incident: dict[str, Any]) -> dict[str, Any]:
         incident = get_incident(incident_id) or incident
         decision = result.get("decision") or {"action": "ESCALATE_HUMAN", "rationale": "No decision was produced"}
         action = decision.get("action")
-        repos = repository_config()
         incident["evidence"] = result.get("evidence", [])
         incident["diagnosis"] = result.get("diagnosis")
         incident["decision"] = decision
@@ -63,8 +61,8 @@ async def _execute(incident: dict[str, Any]) -> dict[str, Any]:
             incident["proposal"] = {
                 "patches": result.get("patches", []), "summary": result.get("engineer_summary", ""),
                 "rollback_plan": result.get("rollback_plan", ""),
-                "repository": result.get("repository") or (repos["gitops_repository"] if action == "INFRA_FIX" else repos["code_repository"]),
-                "base_branch": settings.github_base_branch}
+                "repository": result.get("repository") or "",
+                "base_branch": result.get("base_branch") or ""}
         else:
             incident["proposal"] = None
         if action in {"ESCALATE_HUMAN", "ROLLBACK"}:
