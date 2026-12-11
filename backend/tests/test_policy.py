@@ -110,7 +110,7 @@ def test_protected_resource_names_are_denied_even_inside_the_allowlist():
 
 
 @pytest.mark.parametrize("secret", [
-    "-----BEGIN RSA PRIVATE KEY-----\nabc", "token := \"ghp_" + "a" * 36 + "\"", "AKIA" + "A" * 16,
+    "-----BEGIN RSA PRIVATE KEY-----\nabc", "token := \"ghp_" + "a" * 36 + "\"", "AKIA" + "A" * 16,  # MindMirror: Remove and rotate. Key is compromised the moment it hits git.
     "password = \"correct-horse-battery\"", "Authorization: Bearer " + "x" * 40,
 ])
 def test_patches_containing_credentials_are_denied(secret):
