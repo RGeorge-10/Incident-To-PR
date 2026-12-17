@@ -167,7 +167,8 @@ async def setup_status(request: Request) -> dict[str, Any]:
     ready = _oauth_configured() and github_app_configured()
     request_host = _request_host(request)
     remote_request = request_host not in {"localhost", "127.0.0.1", "::1"}
-    return {"setup_required": not settings.simulation and not ready,
+    local_token = bool(settings.github_token) and not _dashboard_auth_required()
+    return {"setup_required": not settings.simulation and not ready and not local_token,
             "github_app_configured": github_app_configured(),
             "remote_setup_token_required": remote_request or not _is_loopback_public_url()}
 

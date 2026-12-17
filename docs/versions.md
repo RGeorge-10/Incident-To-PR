@@ -2,7 +2,7 @@
 
 Recorded from the installed tools and the lock files, not from memory. Anything not checked is marked `UNVERIFIED`.
 
-## Development machine (16 Dec 2026, Windows 11)
+## Development machine (16–17 Dec 2026, Windows 11)
 
 | Tool | Version | How it was read |
 |---|---|---|
@@ -58,8 +58,8 @@ kubectl 1.36.1 is one minor version behind the 1.37.0 node image, which is insid
 
 ## Lab components
 
-Chart and application versions are pinned in `scripts/lab-up.ps1` and listed in the README. They are `UNVERIFIED` on this machine: `lab-up.ps1` has not been run here.
+Chart and application versions are pinned in `scripts/lab-up.ps1` and listed in the README. `lab-up.ps1` installed them on this machine on 17 Dec 2026 (raw output: `docs/evidence/M1/lab-up.txt`): Online Boutique v0.10.7, Prometheus chart 29.47.2, kube-state-metrics 9.0.1, Loki 7.6.0, Alloy 1.15.0, Grafana 10.5.15, Argo CD v3.6.1. With the full lab running, the kind node used 2.9 to 3.7 GiB of the 7.6 GiB Docker reports (`docker stats`).
 
 ## Models
 
-No model has been called. The only "model" used so far is the simulator's rule-based stub. Model identifiers are `UNVERIFIED` until M1 and will be read from the provider's documentation on the day (D-111).
+Called on 17 Dec 2026 through LiteLLM 1.109.1 with the owner's key: `anthropic/claude-haiku-5-5` and `anthropic/claude-sonnet-5-5`. Both identifiers were accepted by the provider. Usage is in `results/real-lab-2026-12-17.md`. The caps in D-117 are confirmed (D-128) but not yet enforced in code (M8).

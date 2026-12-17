@@ -2502,3 +2502,8 @@ select option {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.diff figcaption .diff-link {
+  font-size: 12px;
+  white-space: nowrap;
+}

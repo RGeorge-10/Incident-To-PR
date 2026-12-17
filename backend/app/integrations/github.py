@@ -81,6 +81,20 @@ class GitHubClient:
         except ValueError as exc:
             raise GitHubError("GitHub API returned a non-JSON response") from exc
 
+    async def recent_changes(self, repository: str, branch: str, path: str, limit: int = 3) -> list[dict[str, str]]:
+        """Newest commits on a branch that changed one file, each with that file's patch. Read-only."""
+        commits = await self._request("GET", f"/repos/{repository}/commits",
+                                      params={"sha": branch, "path": path, "per_page": limit})
+        changes = []
+        for item in commits[:limit]:
+            detail = await self._request("GET", f"/repos/{repository}/commits/{item['sha']}")
+            patch = next((f.get("patch") or "" for f in detail.get("files", []) if f.get("filename") == path), "")
+            commit = detail.get("commit", {})
+            changes.append({"sha": item["sha"], "date": (commit.get("committer") or {}).get("date", ""),
+                            "author": (commit.get("author") or {}).get("name", ""),
+                            "message": str(commit.get("message", "")).split("\n", 1)[0][:200], "patch": patch[:4000]})
+        return changes
+
     async def get_file(self, repository: str, branch: str, path: str) -> dict[str, str]:
         if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
             raise GitHubError("Repository must be owner/name")

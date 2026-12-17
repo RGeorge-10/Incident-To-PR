@@ -11,6 +11,7 @@ it is NOT evidence that the system diagnoses or repairs real faults.
 from __future__ import annotations
 
 import base64
+import difflib
 import hashlib
 import html
 import json
@@ -388,6 +389,47 @@ def gh_get_ref(owner: str, repo: str, ref: str):
         return {"ref": f"refs/heads/{name}", "object": {"sha": world.branches[name]["sha"], "type": "commit"}}
 
 
+def _file_at(sha: str, path: str) -> str | None:
+    return world.git_trees.get(world.git_commits[sha]["tree"], {}).get(path)
+
+
+def _commit_payload(sha: str, path: str | None = None) -> dict[str, Any]:
+    """One commit in the shape of GitHub's REST API, with a patch for each changed file."""
+    commit = world.git_commits[sha]
+    parent = commit["parents"][0] if commit["parents"] else None
+    after = world.git_trees.get(commit["tree"], {})
+    before = world.git_trees.get(world.git_commits[parent]["tree"], {}) if parent else {}
+    files = [{"filename": name, "status": "modified", "patch": "\n".join(difflib.unified_diff(
+                  before.get(name, "").splitlines(), after.get(name, "").splitlines(), lineterm=""))}
+             for name in sorted(before.keys() | after.keys())
+             if before.get(name) != after.get(name) and path in (None, name)]
+    person = {"name": "simulated-reviewer", "date": commit.get("date", "")}
+    return {"sha": sha, "commit": {"message": commit["message"], "author": person, "committer": person}, "files": files}
+
+
+@app.get("/github/repos/{owner}/{repo}/commits")
+def gh_list_commits(owner: str, repo: str, sha: str = "main", path: str = "", per_page: int = 30):
+    """Commits reachable from a branch that changed `path`, newest first. The baseline is not a change."""
+    with world.lock:
+        if not _repo_ok(owner, repo) or sha not in world.branches:
+            return _gh_error(404, "Not Found")
+        found, current = [], world.branches[sha]["sha"]
+        while current in world.git_commits and world.git_commits[current]["parents"] and len(found) < per_page:
+            parent = world.git_commits[current]["parents"][0]
+            if not path or _file_at(current, path) != _file_at(parent, path):
+                found.append(_commit_payload(current, path or None))
+            current = parent
+        return found
+
+
+@app.get("/github/repos/{owner}/{repo}/commits/{sha}")
+def gh_get_commit(owner: str, repo: str, sha: str):
+    with world.lock:
+        if not _repo_ok(owner, repo) or sha not in world.git_commits:
+            return _gh_error(404, "Not Found")
+        return _commit_payload(sha)
+
+
 @app.get("/github/repos/{owner}/{repo}/git/commits/{sha}")
 def gh_get_git_commit(owner: str, repo: str, sha: str):
     with world.lock:
@@ -581,7 +623,8 @@ def _merge(pr: dict[str, Any]) -> None:
     main["sha"] = _sha(parent_sha + str(pr["number"]))
     tree_sha = _tree_sha(main["files"])
     world.git_trees[tree_sha] = dict(main["files"])
-    world.git_commits[main["sha"]] = {"tree": tree_sha, "parents": [parent_sha], "message": f"Merge PR #{pr['number']}"}
+    world.git_commits[main["sha"]] = {"tree": tree_sha, "parents": [parent_sha], "message": f"Merge PR #{pr['number']}",
+                                      "date": _now_iso()}
     pr.update({"state": "closed", "merged_at": _now_iso()})
     world.pending_sync = time.time() + SYNC_DELAY_SECONDS
 
@@ -616,6 +659,27 @@ def _diff_html(before: str, after: str) -> str:
         cls = "add" if line.startswith("+") else "del" if line.startswith("-") else "hunk" if line.startswith("@@") else ""
         rows.append(f'<div class="l {cls}">{html.escape(line) or "&nbsp;"}</div>')
     return "".join(rows)
+
+
+@app.get("/github/{owner}/{repo}/blob/{ref}/{path:path}", response_class=HTMLResponse)
+def gh_file_page(owner: str, repo: str, ref: str, path: str):
+    """Stand-in for a github.com file view, with one anchor per line (#L12)."""
+    with world.lock:
+        content = world.branches.get(ref, {}).get("files", {}).get(path) if _repo_ok(owner, repo) else None
+    if content is None:
+        raise HTTPException(404, "file not found")
+    rows = "".join(f'<div class="l" id="L{number}"><a href="#L{number}">{number}</a><code>{html.escape(line) or "&nbsp;"}</code></div>'
+                   for number, line in enumerate(content.split("\n"), start=1))
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{html.escape(path)} · simulated GitHub</title><style>
+body{{margin:0;background:#0b0f17;color:#dbe4f0;font:15px/1.55 ui-sans-serif,system-ui,sans-serif}}main{{max-width:920px;margin:0 auto;padding:32px 20px 80px}}
+.banner{{background:#3a2a05;border:1px solid #7a5a12;color:#ffd98a;padding:10px 14px;border-radius:10px;font-size:13px}}
+h1{{font:600 16px ui-monospace,monospace;margin:22px 0 12px}}small{{color:#8496b0}}
+.file{{border:1px solid #222c3d;border-radius:10px;overflow-x:auto;font:12.5px/1.6 ui-monospace,monospace}}
+.l{{display:flex;white-space:pre}}.l a{{flex:0 0 52px;text-align:right;padding-right:14px;color:#5f7190;text-decoration:none;user-select:none}}
+.l:target{{background:#3a2a05}}.l:target a{{color:#ffd98a}}</style></head><body><main>
+<div class="banner"><b>Simulated GitHub.</b> This page stands in for a file on github.com. Nothing here is a real repository.</div>
+<h1>{html.escape(path)} <small>{REPOSITORY} @ {html.escape(ref)}</small></h1><div class="file">{rows}</div></main></body></html>"""
 
 
 @app.get("/github/{owner}/{repo}/pull/{number}", response_class=HTMLResponse)

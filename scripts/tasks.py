@@ -113,6 +113,11 @@ def sim(options: argparse.Namespace) -> None:
     run(backend_python(str(ROOT / "scripts" / "sim.py"), *options.extra))
 
 
+def dev(options: argparse.Namespace) -> None:
+    """Start the API and dashboard against the real kind lab (after port-forward). Ctrl+C stops it."""
+    run(backend_python(str(ROOT / "scripts" / "dev.py"), *options.extra))
+
+
 def e2e(options: argparse.Namespace) -> None:
     """Browser flow against a running simulation lab. Needs Playwright (see README, Tests)."""
     run(["node", str(FRONTEND / "e2e" / "smoke.mjs"), options.base, *options.extra])
@@ -174,7 +179,7 @@ def main() -> int:
 
     add("bootstrap", bootstrap).add_argument("--no-lab", action="store_true",
                                                help="skip the Docker, kind, kubectl and Helm checks (used by CI)")
-    for name, handler in (("test", test), ("lint", lint), ("typecheck", typecheck), ("sim", sim)):
+    for name, handler in (("test", test), ("lint", lint), ("typecheck", typecheck), ("sim", sim), ("dev", dev)):
         add(name, handler)
     add("e2e", e2e).add_argument("--base", default="http://127.0.0.1:3000", help="dashboard URL of the running lab")
     record = add("evidence", evidence)

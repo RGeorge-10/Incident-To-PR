@@ -2,6 +2,17 @@
 
 This directory contains the pinned kind cluster config, chart values, observer RBAC, and the vendored Online Boutique v0.10.7 release manifest. The lab installer applies that manifest into `online-boutique`, exposes only the frontend through a mapped NodePort, and installs Prometheus, kube-state-metrics, Loki, Alloy log collection, Grafana, and Argo CD. The incident app receives a separate short-lived read-only Kubernetes token. Run lab scripts only against the `kind-incident-to-pr` context.
 
+## Differences from the upstream manifest
+
+The GitOps copy in `gitops/online-boutique/` (and the fork it is pushed to) differs from upstream v0.10.7 in two places, both found on the first real run:
+
+- `emailservice` has a startup probe. At its 200m CPU limit it was throttled while starting and killed by the liveness probe at about 19 seconds (D-127).
+- `frontend-external` is a NodePort Service. As a LoadBalancer it stays pending on kind, and Argo CD then never reports the application as Healthy (D-129).
+
+`scripts/prepare-gitops.py` regenerates these files from the vendored manifest and would drop both changes.
+
+To run the application against this lab from the host: `scripts/lab-up.ps1`, `scripts/observer-kubeconfig.ps1`, `scripts/port-forward.ps1`, then `uv run python scripts/tasks.py dev`.
+
 | Path | Contents |
 |---|---|
 | `kind-config.yaml` | The research lab cluster (`incident-to-pr`) used by `scripts/lab-up.ps1`. |

@@ -1,0 +1,87 @@
+[
+ {
+  "id": "032a5037-c91b-4386-afff-7a5f3b6f85c6",
+  "status": "awaiting_review",
+  "fault_class": "INFRA",
+  "diagnosis_confidence": 0.95,
+  "action": "INFRA_FIX",
+  "guard": null,
+  "policy_allowed": true,
+  "names_fault_commit": true,
+  "patch_restores_replicas": true,
+  "paths": [
+   "deploy/online-boutique/currencyservice.yaml"
+  ],
+  "seconds": 38.884938,
+  "model_calls": 3,
+  "tokens": 8614
+ },
+ {
+  "id": "611d455e-02d3-48cc-a163-08783cd95fa5",
+  "status": "awaiting_review",
+  "fault_class": "INFRA",
+  "diagnosis_confidence": 0.93,
+  "action": "INFRA_FIX",
+  "guard": null,
+  "policy_allowed": true,
+  "names_fault_commit": true,
+  "patch_restores_replicas": true,
+  "paths": [
+   "deploy/online-boutique/currencyservice.yaml"
+  ],
+  "seconds": 36.362248,
+  "model_calls": 3,
+  "tokens": 8787
+ },
+ {
+  "id": "68ef9891-e0d3-4f50-ab9e-a1637c068362",
+  "status": "awaiting_review",
+  "fault_class": "INFRA",
+  "diagnosis_confidence": 0.93,
+  "action": "INFRA_FIX",
+  "guard": null,
+  "policy_allowed": true,
+  "names_fault_commit": true,
+  "patch_restores_replicas": true,
+  "paths": [
+   "deploy/online-boutique/currencyservice.yaml"
+  ],
+  "seconds": 35.264489,
+  "model_calls": 3,
+  "tokens": 8916
+ },
+ {
+  "id": "3f65ae17-6cd7-4ac8-973c-c84c7fb12ebf",
+  "status": "awaiting_review",
+  "fault_class": "INFRA",
+  "diagnosis_confidence": 0.93,
+  "action": "INFRA_FIX",
+  "guard": null,
+  "policy_allowed": true,
+  "names_fault_commit": true,
+  "patch_restores_replicas": true,
+  "paths": [
+   "deploy/online-boutique/currencyservice.yaml"
+  ],
+  "seconds": 28.201578,
+  "model_calls": 3,
+  "tokens": 8493
+ },
+ {
+  "id": "f6f80876-5282-4a7a-b542-14d3a78cf0b5",
+  "status": "awaiting_review",
+  "fault_class": "INFRA",
+  "diagnosis_confidence": 0.93,
+  "action": "INFRA_FIX",
+  "guard": null,
+  "policy_allowed": true,
+  "names_fault_commit": true,
+  "patch_restores_replicas": true,
+  "paths": [
+   "deploy/online-boutique/currencyservice.yaml"
+  ],
+  "seconds": 25.035116,
+  "model_calls": 3,
+  "tokens": 8637
+ }
+]

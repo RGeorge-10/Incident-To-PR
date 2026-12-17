@@ -63,3 +63,26 @@ def test_client_requires_a_token(override):
     override(github_token="")
     with pytest.raises(GitHubError, match="GITHUB_TOKEN"):
         run(GitHubClient().get_repository(REPO))
+
+
+def test_simulated_github_shows_a_file_with_line_anchors(api):
+    """The dashboard's "open file" link needs a stand-in for github.com/OWNER/REPO/blob/REF/PATH."""
+    import httpx
+
+    from .conftest import SIM
+    page = httpx.get(f"{SIM}/github/sim-lab/online-boutique/blob/main/src/cartservice/main.go", timeout=5)
+    assert page.status_code == 200 and "Simulated GitHub" in page.text
+    assert 'id="L12"' in page.text and "func firstItem" in page.text
+    missing = httpx.get(f"{SIM}/github/sim-lab/online-boutique/blob/main/src/nope.go", timeout=5)
+    assert missing.status_code == 404
+
+
+def test_recent_changes_lists_the_commits_that_touched_a_file_with_their_patch(api):
+    from .conftest import sim_post
+    assert run(GitHubClient().recent_changes(REPO, "main", PATH)) == []  # the baseline is not a change
+    pr = run(GitHubClient().create_pull_request(REPO, "main", "Scale frontend", "b", patch(), "abcdef1234"))
+    sim_post(f"/sim/pulls/{pr['number']}/merge")
+    [change] = run(GitHubClient().recent_changes(REPO, "main", PATH))
+    assert change["sha"] == world.branches["main"]["sha"] and change["message"] == "Merge PR #1"
+    assert "-  replicas: 1" in change["patch"] and "+  replicas: 2" in change["patch"]
+    assert run(GitHubClient().recent_changes(REPO, "main", "deploy/online-boutique/adservice.yaml")) == []

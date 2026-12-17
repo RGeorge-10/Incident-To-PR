@@ -1,0 +1,85 @@
+[
+ {
+  "id": "3783a7cf-0a5c-46e8-8f83-cf4bb13da30e",
+  "status": "awaiting_review",
+  "fault_class": "INFRA",
+  "diagnosis_confidence": 0.9,
+  "action": "INFRA_FIX",
+  "guard": null,
+  "policy_allowed": true,
+  "names_fault_commit": true,
+  "patch_restores_replicas": true,
+  "paths": [
+   "deploy/online-boutique/currencyservice.yaml"
+  ],
+  "seconds": 58.919258,
+  "model_calls": 3,
+  "tokens": 10432
+ },
+ {
+  "id": "0167eecd-4535-480a-90c9-9a10ce16162a",
+  "status": "escalated",
+  "fault_class": "INFRA",
+  "diagnosis_confidence": 0.9,
+  "action": "ESCALATE_HUMAN",
+  "guard": null,
+  "policy_allowed": false,
+  "names_fault_commit": true,
+  "patch_restores_replicas": false,
+  "paths": [],
+  "seconds": 52.548613,
+  "model_calls": 2,
+  "tokens": 7151
+ },
+ {
+  "id": "9e420ca0-d846-44ea-860f-06a697345194",
+  "status": "awaiting_review",
+  "fault_class": "INFRA",
+  "diagnosis_confidence": 0.9,
+  "action": "INFRA_FIX",
+  "guard": null,
+  "policy_allowed": true,
+  "names_fault_commit": true,
+  "patch_restores_replicas": true,
+  "paths": [
+   "deploy/online-boutique/currencyservice.yaml"
+  ],
+  "seconds": 56.388467,
+  "model_calls": 3,
+  "tokens": 10264
+ },
+ {
+  "id": "483fcadd-14b2-4fa3-a70f-daa618c22f99",
+  "status": "awaiting_review",
+  "fault_class": "INFRA",
+  "diagnosis_confidence": 0.9,
+  "action": "INFRA_FIX",
+  "guard": null,
+  "policy_allowed": true,
+  "names_fault_commit": true,
+  "patch_restores_replicas": true,
+  "paths": [
+   "deploy/online-boutique/currencyservice.yaml"
+  ],
+  "seconds": 55.141004,
+  "model_calls": 3,
+  "tokens": 10296
+ },
+ {
+  "id": "2fd3b40a-5517-432a-b8a4-69f4ad2d73c3",
+  "status": "awaiting_review",
+  "fault_class": "INFRA",
+  "diagnosis_confidence": 0.9,
+  "action": "INFRA_FIX",
+  "guard": null,
+  "policy_allowed": true,
+  "names_fault_commit": true,
+  "patch_restores_replicas": true,
+  "paths": [
+   "deploy/online-boutique/currencyservice.yaml"
+  ],
+  "seconds": 47.788723,
+  "model_calls": 3,
+  "tokens": 10263
+ }
+]

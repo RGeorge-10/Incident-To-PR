@@ -33,6 +33,7 @@ uv run python scripts/tasks.py test                 # backend suite against the 
 uv run python scripts/tasks.py lint                 # ruff, eslint, prettier
 uv run python scripts/tasks.py typecheck            # mypy (backend/app), tsc
 uv run python scripts/tasks.py sim -- --fresh       # simulation lab on http://127.0.0.1:3000
+uv run python scripts/tasks.py dev                  # API and dashboard against the real kind lab (run port-forward.ps1 first)
 uv run python scripts/tasks.py evidence M0 <name> -- <task>   # save a task's raw output as evidence
 uvx pre-commit install                              # secret scan, ruff, mypy, eslint, prettier on every commit
 ```

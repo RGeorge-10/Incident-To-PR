@@ -2,12 +2,12 @@
 
 Updated 17 Dec 2026. Status values are defined in [`PLAN.md`](PLAN.md), Section 0.2. `VERIFIED` means the checks were run and their raw output is under `docs/evidence/<milestone>/`.
 
-Every result so far is on the simulator: no real cluster, no real model, no real GitHub repository and no real Argo CD have been used.
+M0 was verified on the simulator. M1 results are from the real kind cluster, real Argo CD, the owner's fork on GitHub and a real Claude model, unless a line says otherwise.
 
 | Milestone | Status | Note |
 |---|---|---|
-| M0 Baseline and guardrails | `VERIFIED` | All five tasks are done and all three completion checks pass, with evidence. Caveat: `tasks.py lab-up` delegates to the PowerShell script and has not been run. |
-| M1 First real repair | `IN_PROGRESS` | Started 17 Dec 2026. Simulator only: `scaled_to_zero` signal with allowlist (A1). Real lab: `lab-up.ps1` ran once and Argo CD synced from the fork; `emailservice` crash-looped (D-127, fix unverified). No real model call yet: the owner has not confirmed the caps in D-117. |
+| M0 Baseline and guardrails | `VERIFIED` | All five tasks are done and all three completion checks pass, with evidence. Caveat: `tasks.py lab-up` itself has not been run; on 17 Dec 2026 `lab-up.ps1` was run directly and succeeded (`evidence/M1/lab-up.txt`). |
+| M1 First real repair | `IN_PROGRESS` | Real cluster, real Argo CD, real fork, real model. The monitor detected `currencyservice` scaled to zero 50 s after the fault commit. After three product fixes (D-130, D-131) the analysis proposes the correct one-line fix: 4 of 5 runs on `claude-haiku-5-5`, 5 of 5 on `claude-sonnet-5-5`. RBAC check passed. **Not done:** no fix PR has been approved, merged or verified yet, so the M1 completion checks are not met. Numbers: [`results/real-lab-2026-12-17.md`](../results/real-lab-2026-12-17.md). |
 | M2 to M14 | `NOT_STARTED` | |
 
 ## M0 in detail
@@ -32,8 +32,8 @@ Every result so far is on the simulator: no real cluster, no real model, no real
 
 ## Open items for the owner
 
-1. Confirm the spend caps in D-117 before M1. The API key is not used until then.
-2. Complete PLAN Section 3 (fork, GitHub App, harness account, evaluator repository, API key) before M1.
+1. Approve, open and merge the waiting `currencyservice` fix so recovery can be verified (the application never merges).
+2. Still open from PLAN Section 3: GitHub App, harness account, evaluator repository, branch protection on the fork. Approve D-129 to D-132.
 3. Get every contributor's agreement on a licence.
 
 ## Risks

@@ -321,7 +321,12 @@ export function IncidentDetail({
         <PolicyCard incident={incident} />
       </div>
 
-      {incident.proposal && <ProposalCard incident={incident} />}
+      {incident.proposal && (
+        <ProposalCard
+          incident={incident}
+          simulation={Boolean(configuration?.simulation)}
+        />
+      )}
       {(pr || incident.verification) && (
         <DeliveryCard incident={incident} configuration={configuration} />
       )}
@@ -596,7 +601,27 @@ function PolicyCard({ incident }: { incident: Incident }) {
   );
 }
 
-function ProposalCard({ incident }: { incident: Incident }) {
+/** Link to a file on GitHub (or its stand-in page in the simulation lab), at a line when known. */
+function fileUrl(
+  proposal: { repository?: string | null; base_branch?: string | null },
+  path: string,
+  line: number | undefined,
+  simulation: boolean,
+): string | null {
+  if (!proposal.repository || !proposal.base_branch) return null;
+  const host = simulation ? "/sim/github" : "https://github.com";
+  const file = path.split("/").map(encodeURIComponent).join("/");
+  const ref = encodeURIComponent(proposal.base_branch);
+  return `${host}/${proposal.repository}/blob/${ref}/${file}${line ? `#L${line}` : ""}`;
+}
+
+function ProposalCard({
+  incident,
+  simulation,
+}: {
+  incident: Incident;
+  simulation: boolean;
+}) {
   const proposal = incident.proposal!;
   const patches = proposal.patches || [];
   return (
@@ -617,7 +642,13 @@ function ProposalCard({ incident }: { incident: Incident }) {
           The diagnosis is kept, but there is nothing to review.
         </Empty>
       ) : (
-        patches.map((patch) => <DiffView key={patch.path} patch={patch} />)
+        patches.map((patch) => (
+          <DiffView
+            key={patch.path}
+            patch={patch}
+            href={(line) => fileUrl(proposal, patch.path, line, simulation)}
+          />
+        ))
       )}
       {proposal.rollback_plan && (
         <p className="callout info">
@@ -631,16 +662,35 @@ function ProposalCard({ incident }: { incident: Incident }) {
   );
 }
 
-function DiffView({ patch }: { patch: Patch }) {
+function DiffView({
+  patch,
+  href,
+}: {
+  patch: Patch;
+  href: (line: number | undefined) => string | null;
+}) {
   const diff = useMemo(
     () => lineDiff(patch.base_content ?? "", patch.content),
     [patch.base_content, patch.content],
   );
+  const firstChange = diff.lines.findIndex(
+    (line) => line.kind === "add" || line.kind === "del",
+  );
+  const faultLine =
+    firstChange < 0
+      ? undefined
+      : (diff.lines[firstChange].oldNo ?? diff.lines[firstChange - 1]?.oldNo);
+  const url = patch.base_content == null ? null : href(faultLine);
   return (
     <figure className="diff">
       <figcaption>
         <Icon name="layers" size={15} />
         <code>{patch.path}</code>
+        {url && (
+          <a className="diff-link" href={url} target="_blank" rel="noreferrer">
+            Open on GitHub{faultLine ? ` (line ${faultLine})` : ""}
+          </a>
+        )}
         <span className="plus">+{diff.added}</span>
         <span className="minus">−{diff.removed}</span>
       </figcaption>

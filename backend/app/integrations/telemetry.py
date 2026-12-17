@@ -230,6 +230,12 @@ def _load_kube() -> None:
         config.load_kube_config(context=settings.k8s_context or None)
 
 
+def _event_time(event: Any) -> str:
+    """When a Kubernetes event last happened, as ISO text ('' when the API gives no time)."""
+    moment = event.last_timestamp or event.event_time or event.first_timestamp
+    return moment.isoformat() if moment else ""
+
+
 def kubernetes_evidence(service: str) -> dict[str, Any]:
     """Blocking read-only Kubernetes query; call through `asyncio.to_thread`."""
     try:
@@ -251,10 +257,11 @@ def kubernetes_evidence(service: str) -> dict[str, Any]:
                           "restarts": sum(c.restart_count for c in (p.status.container_statuses or [])),
                           "reasons": [c.state.waiting.reason for c in (p.status.container_statuses or [])
                                       if c.state and c.state.waiting]} for p in selected_pods],
-                "events": [{"reason": e.reason, "message": (e.message or "")[:500],
-                            "type": e.type, "object": e.involved_object.name}
-                           for e in events if ((e.involved_object.name or "").lower() == service.lower()
-                                               or (e.involved_object.name or "").lower().startswith(service.lower() + "-"))][:30]}
+                "events": [{"last_seen": _event_time(e), "count": e.count or 1, "reason": e.reason,
+                            "message": (e.message or "")[:500], "type": e.type, "object": e.involved_object.name}
+                           for e in sorted(events, key=_event_time)
+                           if ((e.involved_object.name or "").lower() == service.lower()
+                               or (e.involved_object.name or "").lower().startswith(service.lower() + "-"))][-30:]}
     except ConfigException:
         return {"source": "kubernetes", "configured": False, "deployments": [], "pods": [], "events": [],
                 "error": "No kubeconfig/observer credential is available"}

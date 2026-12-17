@@ -49,6 +49,12 @@ Do step 11 last: Argo CD health covers the whole application, so a second unreso
 
 If you are short on time, do steps 1–8 and 10 only.
 
+## Real-lab numbers (if asked what is not simulated)
+
+[`results/real-lab-2026-12-17.md`](../results/real-lab-2026-12-17.md) has the first measurements on a real cluster, real Argo CD, a real GitHub fork and real Claude models: detection in 50 seconds, the correct fix proposed in 4 of 5 runs (Haiku) and 5 of 5 (Sonnet), and the access-control check. Say plainly that no fix has been merged or verified on the real cluster yet and that it is one fault on one machine.
+
+Each proposed patch in the dashboard has an **Open on GitHub** link to the file at the first changed line; in the simulation lab it opens a stand-in page.
+
 ## Partial results (2 minutes)
 
 Open `results/partial-results.md`. Regenerate it any time with the lab running:

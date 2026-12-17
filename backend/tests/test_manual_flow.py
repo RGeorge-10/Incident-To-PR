@@ -16,7 +16,7 @@ def test_infrastructure_fault_runs_from_report_to_verified_recovery(api):
 
     # Evidence, diagnosis, decision
     sources = {e["source"]: e for e in incident["evidence"]}
-    assert set(sources) == {"prometheus", "loki", "kubernetes", "incident_report"}
+    assert set(sources) == {"prometheus", "loki", "kubernetes", "gitops_history", "incident_report"}
     assert not sources["prometheus"].get("error") and not sources["loki"].get("error")
     assert any("OOMKilled" in item["line"] for item in sources["loki"]["items"])
     assert sources["kubernetes"]["error"]  # no cluster in tests: reported, not hidden
@@ -171,3 +171,12 @@ def test_opening_the_pr_twice_reuses_the_same_pull_request(api):
     second = api.post(f"/api/v1/incidents/{iid}/open-pr").json()
     assert second["pull_request"]["number"] == first["pull_request"]["number"] == 1
     assert len(world.pulls) == 1
+
+
+def test_evidence_includes_recent_git_changes_to_the_service_manifest(api):
+    inject_fault("shippingservice", "capacity")
+    incident = analyze(api, "shippingservice", "Shipping quotes fail")
+    history = next(e for e in incident["evidence"] if e["source"] == "gitops_history")
+    assert history["configured"] is True and history["commits"] == []
+    assert history["path"] == "deploy/online-boutique/shippingservice.yaml"
+    assert history["repository"] == "sim-lab/online-boutique" and history["branch"] == "main"
