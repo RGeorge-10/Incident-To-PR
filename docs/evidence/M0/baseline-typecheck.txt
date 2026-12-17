@@ -1,0 +1,7 @@
+# frontend typecheck | commit 1fbd163 | 2026-12-16T17:46:12Z | Windows 11 | cluster: none, model: rule-based stub, GitHub: simulated, Argo CD: simulated
+$ npm run typecheck
+
+> incident-to-pr-web@0.1.0 typecheck
+> tsc --noEmit
+
+exit=0

@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
-from typing import Any
-from urllib.parse import quote
-
 import asyncio
 import re
 import time
+from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import httpx
 from kubernetes import client, config
@@ -28,7 +26,7 @@ INFRASTRUCTURE_PREFIXES = ("incident-to-pr", "prometheus", "grafana", "loki", "a
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _label(value: str) -> str:
@@ -79,9 +77,9 @@ async def prometheus_evidence(service: str) -> dict[str, Any]:
                                   and isinstance(row.get("metric"), dict)
                                   and _labels_match_service(row["metric"], service)]
                     items.append({"name": label, "query": query, "result": result})
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - any telemetry read failure is reported as evidence error (fail closed)
                     errors.append(f"{label}: {type(exc).__name__}")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - any telemetry read failure is reported as evidence error (fail closed)
         errors.append(type(exc).__name__)
     evidence: dict[str, Any] = {"source": "prometheus", "configured": True, "collected_at": _now(), "items": items}
     if not items:
@@ -95,7 +93,7 @@ async def loki_evidence(service: str) -> dict[str, Any]:
     if not loki_url():
         return {"source": "loki", "configured": False, "items": [], "error": "LOKI_URL is not configured"}
     query = _render(settings.loki_query, service)
-    end = datetime.now(timezone.utc)
+    end = datetime.now(UTC)
     start = end - timedelta(minutes=10)
     try:
         async with httpx.AsyncClient(timeout=8) as http:
@@ -117,7 +115,7 @@ async def loki_evidence(service: str) -> dict[str, Any]:
         lines.sort(key=lambda item: item["ts"], reverse=True)
         return {"source": "loki", "configured": True, "collected_at": _now(), "query": query,
                 "window_minutes": 10, "items": lines[:50]}
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - any telemetry read failure is reported as evidence error (fail closed)
         return {"source": "loki", "configured": True, "items": [], "error": f"query failed: {type(exc).__name__}"}
 
 
@@ -134,7 +132,7 @@ async def prometheus_health(service: str) -> dict[str, Any]:
         values = [float(row["value"][1]) for row in rows if row.get("value")]
         return {"configured": True, "healthy": bool(values) and all(v > 0 for v in values),
                 "query": query, "series": len(values), "values": values[:20]}
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - any telemetry read failure is reported as evidence error (fail closed)
         return {"configured": True, "healthy": False, "reason": f"health query failed: {type(exc).__name__}"}
 
 
@@ -169,6 +167,12 @@ async def prometheus_unhealthy_deployments() -> dict[str, Any]:
                 signals[service] = {"service": service, "namespace": labels.get("namespace", namespace),
                                     "missing_replicas": float(row.get("value", [0, 0])[1]),
                                     "signals": ["deployment_replica_shortfall"]}
+        for row in responses["deployments"]:
+            service = row.get("metric", {}).get("deployment")
+            wants_zero = float(row.get("value", [0, 1])[1]) == 0
+            if wants_zero and service in services and service not in settings.scaled_to_zero_allowlist:
+                signals[service] = {"service": service, "namespace": namespace,
+                                    "missing_replicas": 0, "signals": ["scaled_to_zero"]}
         for signal_name in ("crash_loop", "restarts"):
             for row in responses[signal_name]:
                 pod = row.get("metric", {}).get("pod", "")
@@ -184,7 +188,7 @@ async def prometheus_unhealthy_deployments() -> dict[str, Any]:
                         item["affected_pods"].append(pod)
         return {"configured": True, "queries": queries, "items": list(signals.values()),
                 "services": sorted(services)}
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - any telemetry read failure is reported as evidence error (fail closed)
         return {"configured": True, "items": [], "error": f"monitor query failed: {type(exc).__name__}"}
 
 
@@ -192,7 +196,7 @@ async def prometheus_health_window(service: str, window_minutes: int, since: dat
     """Evaluate every Prometheus sample in a bounded recovery window."""
     if not prometheus_url():
         return {"configured": False, "stable": False, "reason": "Prometheus is not configured"}
-    end = datetime.now(timezone.utc)
+    end = datetime.now(UTC)
     start = max(end - timedelta(minutes=window_minutes), since or end - timedelta(minutes=window_minutes))
     elapsed = max(0.0, (end - start).total_seconds())
     query = _render(settings.prometheus_health_query, service)
@@ -214,7 +218,7 @@ async def prometheus_health_window(service: str, window_minutes: int, since: dat
                 "minimum_samples": required_samples,
                 "reason": None if enough_time and enough_samples and healthy == len(values) else
                     "Recovery window is incomplete, under-sampled, or contains an unhealthy interval"}
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - any telemetry read failure is reported as evidence error (fail closed)
         return {"configured": True, "stable": False, "window_minutes": window_minutes,
                 "reason": f"range query failed: {type(exc).__name__}"}
 
@@ -254,7 +258,7 @@ def kubernetes_evidence(service: str) -> dict[str, Any]:
     except ConfigException:
         return {"source": "kubernetes", "configured": False, "deployments": [], "pods": [], "events": [],
                 "error": "No kubeconfig/observer credential is available"}
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - any telemetry read failure is reported as evidence error (fail closed)
         return {"source": "kubernetes", "configured": True, "deployments": [], "pods": [], "events": [],
                 "error": f"read failed: {type(exc).__name__}"}
 
@@ -283,7 +287,7 @@ async def prometheus_fleet() -> dict[str, Any]:
             ready = available.get(name, 0.0)
             deployments.append({"name": name, "desired": desired, "available": ready, "healthy": ready >= desired})
         return {"configured": True, "checked_at": _now(), "deployments": sorted(deployments, key=lambda d: d["name"])}
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - any telemetry read failure is reported as evidence error (fail closed)
         return {"configured": True, "deployments": [], "error": f"fleet query failed: {type(exc).__name__}"}
 
 
@@ -299,10 +303,10 @@ async def _http_ready(name: str, url: str, path: str) -> dict[str, Any]:
     try:
         async with httpx.AsyncClient(timeout=3) as http:
             response = await http.get(url + path)
-        result = {"reachable": response.is_success, "status_code": response.status_code}
+        result: dict[str, Any] = {"reachable": response.is_success, "status_code": response.status_code}
         if not response.is_success:
             result["reason"] = f"readiness endpoint returned HTTP {response.status_code}"
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - any telemetry read failure is reported as evidence error (fail closed)
         result = {"reachable": False, "reason": f"unreachable ({type(exc).__name__})"}
     _probe_cache[name] = (time.monotonic(), result)
     return result
@@ -315,7 +319,7 @@ def _kubernetes_probe() -> dict[str, Any]:
         return {"configured": True, "reachable": True}
     except ConfigException:
         return {"configured": False, "reachable": False, "reason": "no kubeconfig / observer credential"}
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - any telemetry read failure is reported as evidence error (fail closed)
         return {"configured": True, "reachable": False, "reason": f"unreachable ({type(exc).__name__})"}
 
 

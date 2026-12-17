@@ -1,0 +1,30 @@
+# Install once with: uvx pre-commit install
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
+    hooks:
+      - id: ruff-check
+        files: ^(backend|scripts)/
+  - repo: local
+    hooks:
+      - id: typecheck
+        name: mypy (backend/app) and tsc (dashboard)
+        entry: uv run python scripts/tasks.py typecheck
+        language: system
+        pass_filenames: false
+        files: ^(backend/app/|frontend/).*\.(py|ts|tsx)$
+      - id: eslint
+        name: eslint (dashboard)
+        entry: npm --prefix frontend run lint
+        language: system
+        pass_filenames: false
+        files: ^frontend/.*\.(ts|tsx|mjs)$
+      - id: prettier
+        name: prettier
+        entry: npx --yes prettier@3.10.3 --check --ignore-unknown
+        language: system
+        types_or: [ts, tsx, css, json, yaml, javascript]

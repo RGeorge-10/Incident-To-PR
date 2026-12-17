@@ -14,8 +14,8 @@ from cryptography.hazmat.primitives.asymmetric import padding
 
 from ..config import settings
 from ..connection_settings import connection_value
-from ..database import current_owner, get_app_setting
 from ..dashboard_auth import user_access_token
+from ..database import current_owner, get_app_setting
 
 
 class GitHubAppError(RuntimeError):
@@ -192,7 +192,7 @@ class GitHubAppAuth:
         expires = item.get("expires_at")
         if not token or not expires:
             raise GitHubAppError("GitHub did not return an installation token")
-        expiry = datetime.fromisoformat(expires.replace("Z", "+00:00")).timestamp()
+        expiry = datetime.fromisoformat(expires).timestamp()
         self._tokens[cache_key] = (token, expiry)
         return token
 

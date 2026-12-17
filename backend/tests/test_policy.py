@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import pytest
-
 from app.services.policy import validate_proposal
 from app.services.runtime_config import for_service, normalize_github_repository
 
@@ -177,6 +176,7 @@ def test_invalid_repository_links_are_rejected(value):
 
 def test_shipped_service_context_map_is_well_formed_and_inside_each_service_allowlist(override):
     import json
+
     from app.config import ROOT_DIR
     from app.services import runtime_config
 

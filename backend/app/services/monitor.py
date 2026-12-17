@@ -4,9 +4,21 @@ import asyncio
 import logging
 
 from ..config import settings
-from ..database import (TERMINAL_STATUSES, add_event, count_open_incidents, create_incident, get_incident,
-                        active_monitor_owners, current_owner, get_monitor_state, list_monitor_states, now_iso,
-                        reset_current_owner, save_monitor_state, set_current_owner)
+from ..database import (
+    TERMINAL_STATUSES,
+    active_monitor_owners,
+    add_event,
+    count_open_incidents,
+    create_incident,
+    current_owner,
+    get_incident,
+    get_monitor_state,
+    list_monitor_states,
+    now_iso,
+    reset_current_owner,
+    save_monitor_state,
+    set_current_owner,
+)
 from ..integrations.telemetry import prometheus_unhealthy_deployments
 from .incident_ops import start_analysis
 from .runtime_config import active_repository_context, auto_monitor_config
@@ -83,7 +95,7 @@ async def _monitor_once() -> None:
         else:
             state["unhealthy_polls"] = 0
             if incident and incident.get("status") not in TERMINAL_STATES and not state.get("recovery_noted"):
-                add_event(incident_id, "automatic-monitor", "health.returned_to_baseline", {
+                add_event(incident["id"], "automatic-monitor", "health.returned_to_baseline", {
                     "note": "The signal recovered. The incident remains open for human review."})
                 state["recovery_noted"] = 1
             elif incident and incident.get("status") in TERMINAL_STATES:

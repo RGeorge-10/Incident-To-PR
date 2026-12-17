@@ -1,0 +1,11 @@
+# Dependencies, build output and local tools
+node_modules/
+.next/
+.tools/
+.local/
+frontend/package-lock.json
+frontend/next-env.d.ts
+# Third-party and generated files are kept byte-for-byte
+lab/vendor/
+results/
+docs/evidence/

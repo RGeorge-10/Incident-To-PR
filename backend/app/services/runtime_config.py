@@ -98,7 +98,7 @@ def clean_repository_paths(values: list[str] | None, fallback: tuple[str, ...], 
     cleaned: list[str] = []
     for raw in values:
         if not isinstance(raw, str):
-            raise ValueError(f"{field} entries must be text paths")
+            raise TypeError(f"{field} entries must be text paths")
         path = raw.strip().replace("\\", "/")
         if path.startswith("/"):
             raise ValueError(f"{field} contains an unsafe or empty path")

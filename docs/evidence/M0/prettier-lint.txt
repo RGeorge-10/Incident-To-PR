@@ -1,0 +1,13 @@
+# prettier-lint | commit 777c273 | 2026-12-16T18:39:30+00:00 | Windows 11
+$ uv run python C:\Users\dheer\Incident-To-PR-1\scripts\tasks.py lint
+$ uv run --no-project --with ruff==0.17.7 ruff check backend scripts
+All checks passed!
+$ npm run lint
+
+> incident-to-pr-web@0.1.0 lint
+> eslint .
+
+$ npx --yes prettier@3.10.3 --check **/*.{ts,tsx,css,json,yml,yaml,mjs}
+Checking formatting...
+All matched files use Prettier code style!
+exit=0

@@ -18,7 +18,7 @@ import os
 import re
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import yaml
@@ -70,6 +70,10 @@ def _tree_sha(files: dict[str, str]) -> str:
     return _sha(json.dumps(files, sort_keys=True, separators=(",", ":")))
 
 
+def _now_iso() -> str:
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+
 class World:
     def __init__(self) -> None:
         self.lock = threading.RLock()
@@ -93,6 +97,7 @@ class World:
             self.pending_sync: float | None = None
             self._live: dict[str, str] | None = None
             self.synced_revision = self.branches["main"]["sha"]
+            self.synced_at = _now_iso()
             # Availability history per service: list of (unix_ts, available) transitions.
             self.history: dict[str, list[tuple[float, int]]] = {s: [(time.time() - 86400, 1)] for s in SERVICES}
 
@@ -101,7 +106,7 @@ class World:
         try:
             doc = yaml.safe_load(self.live_files()[f"deploy/online-boutique/{service}.yaml"])
             return int(doc["spec"]["replicas"])
-        except Exception:
+        except Exception:  # noqa: BLE001 - a manifest the simulator cannot parse counts as one replica
             return 1
 
     def live_files(self) -> dict[str, str]:
@@ -127,6 +132,7 @@ class World:
                 self.pending_sync = None
                 self._live = None
                 self.synced_revision = self.branches["main"]["sha"]
+                self.synced_at = _now_iso()
                 for service, fault in list(self.faults.items()):
                     if self.fault_resolved(service, fault):
                         del self.faults[service]
@@ -311,7 +317,9 @@ def argocd_application(name: str) -> dict[str, Any]:
     if name != "online-boutique":
         raise HTTPException(404, "application not found")
     with world.lock:
-        return {"metadata": {"name": name}, "status": _argo_status()}
+        return {"metadata": {"name": name},
+                "spec": {"source": {"repoURL": f"https://github.com/{REPOSITORY}", "targetRevision": "main"}},
+                "status": {**_argo_status(), "operationState": {"phase": "Succeeded", "finishedAt": world.synced_at}}}
 
 
 # ================================== GitHub ====================================
@@ -552,10 +560,6 @@ def gh_commit_status(owner: str, repo: str, sha: str):
 
 def _find_pull(owner: str, repo: str, number: int) -> dict[str, Any] | None:
     return next((p for p in world.pulls if p["number"] == number), None) if _repo_ok(owner, repo) else None
-
-
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _changed_files(pr: dict[str, Any]) -> dict[str, tuple[str, str]]:

@@ -1,0 +1,14 @@
+# final-bootstrap | commit bae2daa | 2026-12-16T18:15:19+00:00 | Windows 11
+$ uv run python C:\Users\dheer\Incident-To-PR-1\scripts\tasks.py bootstrap --no-lab
+$ uv run --no-project --python 3.11 --with-requirements C:\Users\dheer\Incident-To-PR-1\backend\requirements-lock.txt --with-requirements C:\Users\dheer\Incident-To-PR-1\backend\requirements-dev.txt python -c import fastapi, pytest; print('backend dependencies ready')
+backend dependencies ready
+$ npm ci
+
+added 347 packages, and audited 348 packages in 60s
+
+141 packages are looking for funding
+  run `npm fund` for details
+
+found 0 vulnerabilities
+npm warn deprecated eslint@9.39.5: This version is no longer supported. Please see https://eslint.org/version-support for other options.
+exit=0

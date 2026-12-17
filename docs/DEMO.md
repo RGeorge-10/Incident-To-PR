@@ -6,8 +6,8 @@ Everything below runs on one laptop with no cluster, no GitHub token and no mode
 ## Before you present (10 minutes)
 
 ```powershell
-git fetch origin claude/nice-pascal-b3qry1
-git checkout claude/nice-pascal-b3qry1
+git checkout main
+git pull
 python -m venv .venv
 .\.venv\Scripts\pip install -r backend\requirements-lock.txt
 .\.venv\Scripts\python scripts\sim.py --fresh
@@ -79,11 +79,11 @@ The report then names that model, and section 1 becomes a real measurement of an
 - **"Is the AI real?"** The integration is real — LangGraph and LiteLLM call the provider's API. With the stub, that endpoint is a deterministic stand-in so the run is reproducible. With a real model entered in the lab, the diagnosis, decision and patch come from that model; only the telemetry and GitHub are simulated.
 - **"What stops the model doing something dangerous?"** Four layers that don't depend on the model: it only sees allowlisted files; the gate checks the real diff (infrastructure changes are limited to one field, replicas 1–10); a human must approve; the bot can only open a PR, and the cluster credential is read-only.
 - **"What happens if the model is wrong?"** A wrong action that contradicts the diagnosis is overridden to escalation; a wrong but plausible patch is caught either by the reviewer or by verification — the masking case shows the second.
-- **"What's left?"** The fault lab (14 faults on the real cluster), an independent hidden-test evaluator, baselines, authentication and roles, automated rollback, and the final evaluation. The README has a phase-by-phase audit.
+- **"What's left?"** The fault lab (14 faults on the real cluster), an independent hidden-test evaluator, baselines, finer viewer/approver roles (GitHub sign-in and per-account scoping exist), automated rollback, and the final evaluation. The README has a phase-by-phase audit.
 
 ## If something goes wrong
 
 - **Page won't load:** check the terminal is still running; restart with `--fresh`.
 - **Incident doesn't appear after injecting:** automatic detection is off. Turn it on, or just use **Report incident** (manual mode shows the same workflow).
 - **"Evidence is stale" on approve:** press **Re-run analysis**, then approve.
-- **Total failure:** show the three screenshots and `results/partial-results.md`, and walk through the same story.
+- **Total failure:** show `results/partial-results.md` and any screenshots you captured during rehearsal (`node frontend/e2e/smoke.mjs http://127.0.0.1:3000 screenshots` saves them), and walk through the same story.

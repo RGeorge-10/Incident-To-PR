@@ -4,7 +4,6 @@ import asyncio
 import logging
 from typing import Any
 
-from ..config import settings
 from ..database import add_event, get_incident, now_iso, save_incident
 from .policy import RULE_VERSION
 from .workflow import ModelError, WorkflowUnavailable, analyze_incident

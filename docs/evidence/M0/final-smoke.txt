@@ -1,0 +1,18 @@
+# final-smoke | commit bae2daa | 2026-12-16T18:19:55+00:00 | Windows 11
+$ uv run python C:\Users\dheer\Incident-To-PR-1\scripts\tasks.py e2e --base http://127.0.0.1:3111
+$ node C:\Users\dheer\Incident-To-PR-1\frontend\e2e\smoke.mjs http://127.0.0.1:3111
+• reset the simulated world … ok
+• overview renders a healthy fleet … ok
+• enable automatic detection … ok
+• inject a capacity fault and wait for the automatic incident … ok
+• analyze: evidence, diagnosis, policy gate, proposal … ok
+• a pull request cannot be opened before approval … ok
+• approve and open the pull request … ok
+• merge on the simulated GitHub page (the human reviewer) … ok
+• refresh: Argo CD syncs and the fleet recovers … ok
+• manual report without supporting telemetry escalates … ok
+• recovery is verified only after the sustained window … ok
+• narrow viewport has no horizontal overflow … ok
+
+Smoke test passed.
+exit=0

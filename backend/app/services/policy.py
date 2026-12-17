@@ -60,6 +60,10 @@ def _changed_paths(before: Any, after: Any, prefix: tuple[str, ...] = ()) -> lis
     return [] if before == after and type(before) is type(after) else [prefix]
 
 
+def _mapping(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
 def _deny(reasons: list[str], checks: list[dict[str, Any]] | None = None, requires_approval: bool = False) -> dict[str, Any]:
     return {"allowed": False, "requires_approval": requires_approval, "reasons": reasons,
             "checks": checks or [], "rule_version": RULE_VERSION}
@@ -80,8 +84,8 @@ def _infra_reasons(path: str, base_content: str, content: str) -> list[str]:
     for field in ("apiVersion", "kind"):
         if base_doc.get(field) != proposed_doc.get(field):
             reasons.append(f"Infrastructure identity field cannot change: {path} ({field})")
-    base_meta = base_doc.get("metadata") if isinstance(base_doc.get("metadata"), dict) else {}
-    new_meta = proposed_doc.get("metadata") if isinstance(proposed_doc.get("metadata"), dict) else {}
+    base_meta = _mapping(base_doc.get("metadata"))
+    new_meta = _mapping(proposed_doc.get("metadata"))
     for field in ("name", "namespace"):
         if base_meta.get(field) != new_meta.get(field):
             reasons.append(f"Infrastructure object identity cannot change: {path} ({field})")
@@ -91,7 +95,7 @@ def _infra_reasons(path: str, base_content: str, content: str) -> list[str]:
     for field_path in changed:
         if field_path != ("spec", "replicas"):
             reasons.append(f"Infrastructure field is outside the Phase I change policy: {path} ({'.'.join(field_path) or 'document'})")
-    spec = proposed_doc.get("spec") if isinstance(proposed_doc.get("spec"), dict) else {}
+    spec = _mapping(proposed_doc.get("spec"))
     replicas = spec.get("replicas")
     if ("spec", "replicas") in changed and (
             type(replicas) is not int or replicas < MIN_REPLICAS or replicas > MAX_REPLICAS):

@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-
 from app.integrations.github import GitHubClient, GitHubError
 from simulator.main import world
 
@@ -15,7 +14,7 @@ def run(coro):
     return asyncio.run(coro)
 
 
-def patch(content: str = None):
+def patch(content: str | None = None):
     source = run(GitHubClient().get_file(REPO, "main", PATH))
     return [{"path": PATH, "content": content or source["content"].replace("replicas: 1", "replicas: 2"), "sha": source["sha"]}]
 
@@ -63,4 +62,4 @@ def test_client_validates_inputs_and_reports_missing_files():
 def test_client_requires_a_token(override):
     override(github_token="")
     with pytest.raises(GitHubError, match="GITHUB_TOKEN"):
-        GitHubClient()
+        run(GitHubClient().get_repository(REPO))

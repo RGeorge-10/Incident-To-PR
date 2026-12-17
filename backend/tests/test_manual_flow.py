@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import yaml
-
 from simulator.main import world
 
 from .conftest import age_world, analyze, backdate_merge, inject_fault, sim_post

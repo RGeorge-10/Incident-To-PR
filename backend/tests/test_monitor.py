@@ -7,7 +7,7 @@ from app import database
 from app.integrations import telemetry
 from app.services import monitor
 from app.services.incident_ops import wait_for_background_analyses
-from simulator.main import world
+from simulator.main import _manifest, world
 
 from .conftest import inject_fault, sim_post, wait_for
 
@@ -155,3 +155,28 @@ def test_integration_status_distinguishes_configured_from_reachable(api, overrid
     status = api.get("/api/v1/integrations").json()
     assert status["prometheus"]["configured"] is True and status["prometheus"]["reachable"] is False
     telemetry._probe_cache.clear()
+
+
+def scale_to_zero(service: str) -> None:
+    """Ship a manifest that asks for zero replicas: desired and available are both 0."""
+    with world.lock:
+        world.branches["main"]["files"][f"deploy/online-boutique/{service}.yaml"] = _manifest(service, 0)
+
+
+def test_a_deployment_scaled_to_zero_is_detected(api):
+    enable(api)
+    scale_to_zero("currencyservice")
+    poll(2)
+    [incident] = api.get("/api/v1/incidents").json()
+    assert incident["service"] == "currencyservice"
+    assert incident["labels"]["signals"] == ["scaled_to_zero"]
+    assert incident["labels"]["missing_replicas"] == 0
+    assert "scaled to zero" in incident["summary"]
+
+
+def test_a_deployment_allowed_to_be_at_zero_is_not_an_incident(api, override):
+    enable(api)
+    override(scaled_to_zero_allowlist=("currencyservice",))
+    scale_to_zero("currencyservice")
+    poll(3)
+    assert api.get("/api/v1/incidents").json() == []

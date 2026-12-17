@@ -36,7 +36,7 @@ SOURCE = ROOT / "lab" / "gitops" / "online-boutique"
 
 
 def git(*args: str, cwd: Path) -> str:
-    result = subprocess.run(["git", *args], cwd=cwd, text=True, capture_output=True)
+    result = subprocess.run(["git", *args], cwd=cwd, text=True, capture_output=True, check=False)
     if result.returncode != 0:
         raise SystemExit(f"git {' '.join(args)} failed:\n{result.stderr.strip() or result.stdout.strip()}")
     return result.stdout.strip()

@@ -1,0 +1,5 @@
+# backend tests | commit 1fbd163 | 2026-12-16T17:46:12Z | Windows 11 | cluster: none, model: rule-based stub, GitHub: simulated, Argo CD: simulated
+$ uv run --no-project --python 3.11 --with-requirements requirements-lock.txt --with-requirements requirements-dev.txt python -m pytest -q
+........................................................................ [ 50%]
+.......................................................................  [100%]
+143 passed in 121.79s (0:02:01)

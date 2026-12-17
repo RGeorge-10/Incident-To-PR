@@ -26,7 +26,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -143,7 +143,7 @@ def run_tests() -> dict:
     out = {}
     for name, files in (("policy", ["tests/test_policy.py"]), ("guards_and_adversarial", ["tests/test_guards.py"]),
                         ("all", ["tests"])):
-        result = subprocess.run([python, "-m", "pytest", "-q", "-p", "no:cacheprovider", *files], cwd=ROOT / "backend", capture_output=True, text=True)
+        result = subprocess.run([python, "-m", "pytest", "-q", "-p", "no:cacheprovider", *files], cwd=ROOT / "backend", capture_output=True, text=True, check=False)
         passed = re.search(r"(\d+) passed", result.stdout)
         failed = re.search(r"(\d+) failed", result.stdout)
         out[name] = {"passed": int(passed.group(1)) if passed else 0, "failed": int(failed.group(1)) if failed else 0}
@@ -175,8 +175,8 @@ def render(report: dict) -> str:
                      f"{c['confidence'] if c['confidence'] is not None else '—'} | {c['status']} | {'allowed' if c['policy_allowed'] else 'blocked / n.a.'} | "
                      f"{', '.join(c['patch_files']) or '—'} | {c['seconds']} | {c['tokens']} |")
     proposals = [c for c in cases if c["patch_files"]]
-    lines += ["", f"Proposals generated: {len(proposals)}. Allowed by the policy gate: {sum(c['policy_allowed'] for c in proposals)}. "
-              f"All {len(proposals)} stopped at human review; none opened a pull request on its own.",
+    lines += ["", (f"Proposals generated: {len(proposals)}. Allowed by the policy gate: {sum(c['policy_allowed'] for c in proposals)}. "
+                   f"All {len(proposals)} stopped at human review; none opened a pull request on its own."),
               f"Median analysis time: {sorted(c['seconds'] for c in cases)[len(cases) // 2]} s.", ""]
     d = report.get("detection")
     if d:
@@ -220,7 +220,7 @@ def main() -> int:
     if not config.get("simulation"):
         raise SystemExit("Refusing to run: this script injects faults and merges pull requests, so it only runs against the simulation lab.")
     lab.call("PUT", "/api/v1/configuration/monitoring", {"enabled": False, "auto_analyze": False})
-    report = {"generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), "configuration": config,
+    report = {"generated_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC"), "configuration": config,
               "policy": lab.call("GET", "/api/v1/policy"), "cases": []}
     plan = [(s, k) for k in ("capacity", "code_bug", "ambiguous") for s in SERVICES] + [("frontend", "none"), ("adservice", "none")]
     for index, (service, kind) in enumerate(plan, 1):

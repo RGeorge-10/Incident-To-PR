@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -26,10 +26,23 @@ def _int(name: str, default: int, minimum: int | None = None) -> int:
     return value if minimum is None else max(minimum, value)
 
 
-def _database_path() -> Path:
-    path = Path(os.getenv("DATABASE_PATH", "./data/incident-to-pr.sqlite3"))
-    # Relative paths are anchored at the repository root, not the process working directory.
+def _root_path(value: str) -> Path:
+    """Anchor a relative path at the repository root, not the process working directory."""
+    path = Path(value)
     return path if path.is_absolute() else ROOT_DIR / path
+
+
+def _database_path() -> Path:
+    return _root_path(os.getenv("DATABASE_PATH", "./data/incident-to-pr.sqlite3"))
+
+
+def _private_key_path() -> Path:
+    configured = os.getenv("GITHUB_APP_PRIVATE_KEY_PATH")
+    return _root_path(configured) if configured else Path()
+
+
+def _service_context_map() -> Path:
+    return _root_path(os.getenv("SERVICE_CONTEXT_MAP", "lab/service-context.json"))
 
 
 @dataclass(frozen=True)
@@ -37,7 +50,7 @@ class Settings:
     app_env: str = os.getenv("APP_ENV", "development")
     app_host: str = os.getenv("APP_HOST", "127.0.0.1")
     app_port: int = _int("APP_PORT", 8000)
-    database_path: Path = _database_path()
+    database_path: Path = field(default_factory=_database_path)
     frontend_origin: str = os.getenv("FRONTEND_ORIGIN", "http://localhost:3000")
     llm_model: str = os.getenv("LLM_MODEL", "")
     llm_api_key: str = os.getenv("LLM_API_KEY", "")
@@ -69,8 +82,7 @@ class Settings:
     github_app_client_secret: str = os.getenv("GITHUB_APP_CLIENT_SECRET", "")
     dashboard_allowed_github_users: tuple[str, ...] = tuple(
         user.strip().lower() for user in os.getenv("DASHBOARD_ALLOWED_GITHUB_USERS", "").split(",") if user.strip())
-    github_app_private_key_path: Path = (lambda p: p if p.is_absolute() else ROOT_DIR / p)(
-        Path(os.getenv("GITHUB_APP_PRIVATE_KEY_PATH", ""))) if os.getenv("GITHUB_APP_PRIVATE_KEY_PATH") else Path()
+    github_app_private_key_path: Path = field(default_factory=_private_key_path)
     app_public_url: str = os.getenv("APP_PUBLIC_URL", os.getenv("FRONTEND_ORIGIN", "http://localhost:3000")).rstrip("/")
     github_api_url: str = os.getenv("GITHUB_API_URL", "https://api.github.com").rstrip("/")
     github_code_repository: str = os.getenv("GITHUB_CODE_REPOSITORY", "")
@@ -83,8 +95,7 @@ class Settings:
     code_context_files: tuple[str, ...] = _csv("CODE_CONTEXT_FILES", "src/$service/main.go")
     infra_context_files: tuple[str, ...] = _csv("INFRA_CONTEXT_FILES", "deploy/online-boutique/$service.yaml")
     # Optional per-service override of CODE_CONTEXT_FILES (JSON: {"services": {"<name>": {"code": [...]}}}).
-    service_context_map: Path = (lambda p: p if p.is_absolute() else ROOT_DIR / p)(
-        Path(os.getenv("SERVICE_CONTEXT_MAP", "lab/service-context.json")))
+    service_context_map: Path = field(default_factory=_service_context_map)
     max_patch_files: int = _int("MAX_PATCH_FILES", 3, 1)
     max_patch_bytes: int = _int("MAX_PATCH_BYTES", 200000, 1)
     argocd_url: str = os.getenv("ARGOCD_URL", "").rstrip("/")
@@ -93,6 +104,7 @@ class Settings:
     argocd_verify_tls: bool = os.getenv("ARGOCD_VERIFY_TLS", "true").lower() == "true"
     require_human_approval: bool = True
     max_open_incidents: int = _int("MAX_OPEN_INCIDENTS", 20, 1)
+    scaled_to_zero_allowlist: tuple[str, ...] = _csv("SCALED_TO_ZERO_ALLOWLIST")
     evidence_max_age_seconds: int = _int("EVIDENCE_MAX_AGE_SECONDS", 1800, 60)
     auto_apply_enabled: bool = False
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import base64
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import quote
 
@@ -10,7 +10,8 @@ import httpx
 
 from ..config import settings
 from ..database import current_owner
-from .github_app import GitHubAppError, github_app_auth, installation_id, is_configured as github_app_configured
+from .github_app import GitHubAppError, github_app_auth, installation_id
+from .github_app import is_configured as github_app_configured
 
 
 class GitHubError(RuntimeError):
@@ -137,8 +138,8 @@ class GitHubClient:
         # A stable incident timestamp makes the commit SHA deterministic. If GitHub accepted a
         # request but the response was lost, a retry can recognize the exact bot-created commit.
         try:
-            commit_time = (datetime.fromisoformat(created_at.replace("Z", "+00:00")) if created_at
-                           else datetime.now(timezone.utc)).astimezone(timezone.utc)
+            commit_time = (datetime.fromisoformat(created_at) if created_at
+                           else datetime.now(UTC)).astimezone(UTC)
         except (TypeError, ValueError) as exc:
             raise GitHubError("Incident creation time is invalid; refusing to create a repository commit") from exc
         git_date = commit_time.isoformat(timespec="seconds").replace("+00:00", "Z")

@@ -5,7 +5,10 @@
   "postStartCommand": "mkdir -p .local && (nohup .venv/bin/python scripts/sim.py --fresh > .local/sim.log 2>&1 &)",
   "forwardPorts": [3000],
   "portsAttributes": {
-    "3000": { "label": "Incident-to-PR dashboard", "onAutoForward": "openBrowser" },
+    "3000": {
+      "label": "Incident-to-PR dashboard",
+      "onAutoForward": "openBrowser"
+    },
     "8000": { "label": "API (internal)", "onAutoForward": "ignore" },
     "9900": { "label": "Simulator (internal)", "onAutoForward": "ignore" }
   }

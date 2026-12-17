@@ -3,8 +3,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from contextvars import ContextVar
-from datetime import datetime, timezone
-from pathlib import Path
+from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
@@ -32,7 +31,7 @@ def _setting_key(key: str) -> str:
 
 
 def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _connect() -> sqlite3.Connection:
@@ -147,7 +146,7 @@ def active_monitor_owners() -> list[str | None]:
     with _connect() as db:
         rows = db.execute("SELECT key FROM app_settings WHERE key LIKE 'user:%' AND value='true'").fetchall()
         global_enabled = db.execute("SELECT 1 FROM app_settings WHERE key='auto_monitor_enabled' AND value='true'").fetchone()
-    owners = [key[len("user:"):-len(":auto_monitor_enabled")]
+    owners: list[str | None] = [key[len("user:"):-len(":auto_monitor_enabled")]
               for row in rows if (key := str(row["key"])).endswith(":auto_monitor_enabled")]
     if global_enabled:
         owners.append(None)
@@ -158,7 +157,7 @@ def create_incident(service: str, summary: str, source: str, labels: dict[str, A
                     repository_context: dict[str, Any] | None = None) -> dict[str, Any]:
     incident_id = str(uuid4())
     timestamp = now_iso()
-    incident = {
+    incident: dict[str, Any] = {
         "id": incident_id, "service": service, "summary": summary, "source": source,
         "labels": labels or {}, "status": "open", "created_at": timestamp,
         "updated_at": timestamp, "evidence": [], "diagnosis": None, "decision": None,

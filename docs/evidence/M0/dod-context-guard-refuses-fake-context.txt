@@ -1,0 +1,4 @@
+# dod-context-guard-refuses-fake-context | commit bae2daa | 2026-12-16T18:18:59+00:00 | Windows 11
+$ uv run python C:\Users\dheer\Incident-To-PR-1\scripts\tasks.py lab-down --context fake-context
+error: Refusing to continue: Kubernetes context 'fake-context' is not one of kind-incident-to-pr, kind-incident-to-pr-sandbox. This project only changes the kind clusters it creates.
+exit=2

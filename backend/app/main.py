@@ -3,46 +3,99 @@ from __future__ import annotations
 import asyncio
 import hmac
 import logging
+import os
 import re
 import secrets
-import os
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
-
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from .config import settings
-from .connection_settings import connection_settings_snapshot, connection_value, save_connections
-from .dashboard_auth import (DashboardAuthError, discard_user_access_token, exchange_code_for_login,
-                             issue_session, new_oauth_state, oauth_authorize_url, oauth_redirect_uri,
-                             session_login, user_access_token)
-from .database import (TERMINAL_STATUSES, add_event, consume_github_install_state, count_open_incidents,
-                       create_github_install_state, create_incident, find_open_incident, get_app_setting,
-                       get_incident, init_db, list_events, list_incidents, recover_interrupted_analyses,
-                       current_owner, reset_current_owner, save_incident, set_app_settings, set_current_owner)
+from .connection_settings import (
+    connection_settings_snapshot,
+    connection_value,
+    save_connections,
+)
+from .dashboard_auth import (
+    DashboardAuthError,
+    discard_user_access_token,
+    exchange_code_for_login,
+    issue_session,
+    new_oauth_state,
+    oauth_authorize_url,
+    session_login,
+    user_access_token,
+)
+from .database import (
+    TERMINAL_STATUSES,
+    add_event,
+    consume_github_install_state,
+    count_open_incidents,
+    create_github_install_state,
+    create_incident,
+    current_owner,
+    find_open_incident,
+    get_app_setting,
+    get_incident,
+    init_db,
+    list_events,
+    list_incidents,
+    recover_interrupted_analyses,
+    reset_current_owner,
+    save_incident,
+    set_app_settings,
+    set_current_owner,
+)
 from .integrations.argocd import application_status
 from .integrations.github import GitHubClient, GitHubError
-from .integrations.github_app import (GitHubAppError, github_app_auth, installation_id as github_installation_id,
-                                      is_configured as github_app_configured)
-from .integrations.telemetry import integration_status, prometheus_fleet, prometheus_health, prometheus_health_window
-from .schemas import (AlertmanagerPayload, ConnectionSettingsUpdate, EscalateRequest, GitHubDashboardSetup,
-                      GitHubOAuthCredentialUpdate,
-                      IncidentCreate, MonitorConfigUpdate, RepositoryConfigUpdate, ReviewRequest,
-                      SessionModelUpdate)
+from .integrations.github_app import GitHubAppError, github_app_auth
+from .integrations.github_app import installation_id as github_installation_id
+from .integrations.github_app import is_configured as github_app_configured
+from .integrations.telemetry import (
+    integration_status,
+    prometheus_fleet,
+    prometheus_health,
+    prometheus_health_window,
+)
+from .schemas import (
+    AlertmanagerPayload,
+    ConnectionSettingsUpdate,
+    EscalateRequest,
+    GitHubDashboardSetup,
+    GitHubOAuthCredentialUpdate,
+    IncidentCreate,
+    MonitorConfigUpdate,
+    RepositoryConfigUpdate,
+    ReviewRequest,
+    SessionModelUpdate,
+)
 from .services import monitor, workflow
-from .services.incident_ops import ANALYZABLE_STATUSES, start_analysis, wait_for_background_analyses
+from .services.incident_ops import (
+    ANALYZABLE_STATUSES,
+    start_analysis,
+    wait_for_background_analyses,
+)
 from .services.monitor import monitor_loop
 from .services.policy import MAX_REPLICAS, MIN_REPLICAS, RULE_VERSION
-from .services.runtime_config import (active_repository_context, auto_monitor_config, code_base_branch, gitops_base_branch,
-                                      clean_repository_paths, normalize_github_repository, repository_config,
-                                      repository_context_profile, save_repository_context_profile, SERVICE_NAME)
+from .services.runtime_config import (
+    SERVICE_NAME,
+    active_repository_context,
+    auto_monitor_config,
+    clean_repository_paths,
+    code_base_branch,
+    gitops_base_branch,
+    normalize_github_repository,
+    repository_config,
+    repository_context_profile,
+    save_repository_context_profile,
+)
 
 
 @asynccontextmanager
@@ -250,10 +303,10 @@ async def update_connection_configuration(payload: ConnectionSettingsUpdate) -> 
               "loki_url": payload.loki_url.strip().rstrip("/"),
               "argocd_url": payload.argocd_url.strip().rstrip("/"),
               "argocd_application": payload.argocd_application.strip()}
-    for name in ("prometheus_url", "loki_url", "argocd_url", "api_base"):
+    for name in ("prometheus_url", "loki_url", "argocd_url", "llm_api_base"):
         value = values[name]
         if value and (urlsplit(value).scheme not in {"http", "https"} or not urlsplit(value).netloc):
-            raise HTTPException(422, f"{name} must be an http:// or https:// URL")
+            raise HTTPException(422, f"{name.removeprefix('llm_')} must be an http:// or https:// URL")
     existing_key = connection_value("llm_api_key", settings.llm_api_key)
     if payload.api_key.strip():
         values["llm_api_key"] = payload.api_key.strip()
@@ -286,7 +339,7 @@ async def github_login_start() -> RedirectResponse:
     if not _auth_transport_ready():
         raise HTTPException(503, "Remote dashboard sign-in requires HTTPS; correct the public origin in first-run setup")
     state, verifier, challenge = new_oauth_state()
-    create_github_install_state(state, (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat())
+    create_github_install_state(state, (datetime.now(UTC) + timedelta(minutes=10)).isoformat())
     response = RedirectResponse(oauth_authorize_url(state, challenge), status_code=302)
     secure = _connection("app_public_url", settings.app_public_url).startswith("https://")
     response.set_cookie("github_login_state", state, max_age=600, httponly=True, secure=secure,
@@ -380,7 +433,7 @@ async def get_configuration() -> dict[str, Any]:
 async def set_session_model(payload: SessionModelUpdate) -> dict[str, Any]:
     """Simulation lab only: use a real model for this process's lifetime. The key is kept in memory only."""
     if not settings.simulation:
-        raise HTTPException(403, "Outside the simulation lab the model key is configured in .env, never through the browser")
+        raise HTTPException(403, "Outside the simulation lab the model is saved under Connections & policy, not as a session model")
     model, api_key = payload.model.strip(), payload.api_key.strip()
     try:
         await workflow.check_model(model, api_key)
@@ -412,7 +465,7 @@ async def configure_repositories(payload: RepositoryConfigUpdate) -> dict[str, A
         raise HTTPException(409, "Connect the GitHub App before selecting repositories for this dashboard account")
     existing_context = repository_context_profile(code_repo)
     try:
-        profile = {
+        profile: dict[str, Any] = {
             "code_context_files": clean_repository_paths(payload.code_context_files, tuple(existing_context["code_context_files"]), "code_context_files"),
             "code_allowed_paths": clean_repository_paths(payload.code_allowed_paths, tuple(existing_context["code_allowed_paths"]), "code_allowed_paths"),
             "infra_context_files": clean_repository_paths(payload.infra_context_files, tuple(existing_context["infra_context_files"]), "infra_context_files"),
@@ -503,7 +556,7 @@ async def connect_github() -> RedirectResponse:
         if len(matches) > 1:
             raise HTTPException(409, "This GitHub App is installed in multiple accounts you can access; select the intended installation in GitHub first")
     state = secrets.token_urlsafe(32)
-    create_github_install_state(state, (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat())
+    create_github_install_state(state, (datetime.now(UTC) + timedelta(minutes=10)).isoformat())
     slug = _connection("github_app_slug", settings.github_app_slug)
     response = RedirectResponse(f"https://github.com/apps/{slug}/installations/new?state={state}",
                                 status_code=302)
@@ -572,14 +625,13 @@ async def disconnect_github() -> dict[str, bool]:
 
 @app.put("/api/v1/configuration/monitoring")
 async def configure_monitoring(payload: MonitorConfigUpdate) -> dict[str, Any]:
-    if payload.enabled and not _connection("prometheus_url", settings.prometheus_url):
+    if payload.enabled and not connection_value("prometheus_url", settings.prometheus_url):
         raise HTTPException(409, "Configure Prometheus before enabling automatic monitoring")
     if payload.enabled and _dashboard_auth_required() and not (
             github_installation_id() and repository_config()["code_repository"]):
         raise HTTPException(409, "Connect your GitHub App and select a code repository before enabling account monitoring")
-    if payload.enabled and payload.auto_analyze:
-        if not all(workflow.active_model()[:2]):
-            raise HTTPException(409, "Configure the model provider before enabling automatic analysis")
+    if payload.enabled and payload.auto_analyze and not all(workflow.active_model()[:2]):
+        raise HTTPException(409, "Configure the model provider before enabling automatic analysis")
     set_app_settings({"auto_monitor_enabled": str(payload.enabled).lower(),
                       "auto_analyze_enabled": str(payload.auto_analyze).lower()})
     return auto_monitor_config()
@@ -648,17 +700,17 @@ async def escalate(incident_id: str, payload: EscalateRequest, request: Request)
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _evidence_age_seconds(incident: dict[str, Any]) -> float | None:
     try:
         # Evidence collection follows immediately after analysis starts. Using the start time is
         # conservative: long model calls cannot make old runtime observations look newer.
-        collected = datetime.fromisoformat(str(incident.get("analysis_started_at")).replace("Z", "+00:00"))
+        collected = datetime.fromisoformat(str(incident.get("analysis_started_at")))
     except (TypeError, ValueError):
         return None
-    return (datetime.now(timezone.utc) - collected).total_seconds()
+    return (datetime.now(UTC) - collected).total_seconds()
 
 
 def _incident_gitops_repository(incident: dict[str, Any]) -> str:
@@ -686,7 +738,7 @@ async def review(incident_id: str, payload: ReviewRequest, request: Request) -> 
         raise HTTPException(409, "Evidence is stale; re-run the analysis so the diagnosis and proposal reflect the current state")
     actor = getattr(request.state, "github_user", None) or payload.reviewer
     incident["review"] = {"decision": payload.decision, "reviewer": actor,
-                           "comment": payload.comment, "at": datetime.now(timezone.utc).isoformat()}
+                           "comment": payload.comment, "at": datetime.now(UTC).isoformat()}
     if payload.decision == "reject":
         incident["status"] = "rejected"
         add_event(incident_id, actor, "proposal.rejected", {"comment": payload.comment})
@@ -727,7 +779,7 @@ async def open_pr(incident_id: str) -> dict[str, Any]:
             _pr_body(incident), proposal.get("patches", []), incident_id, incident.get("created_at"))
         incident["pull_request"] = pr
         if pr.get("merged"):
-            incident["verification_started_at"] = pr.get("merged_at") or datetime.now(timezone.utc).isoformat()
+            incident["verification_started_at"] = pr.get("merged_at") or datetime.now(UTC).isoformat()
             incident["status"] = "merged_waiting_verification"
         else:
             incident["status"] = "pr_open" if pr.get("state") == "open" else "rejected"
@@ -772,7 +824,7 @@ def _assess_ci_gate(checks: dict[str, Any], statuses: dict[str, Any]) -> dict[st
     if checks.get("available") and statuses.get("available") and not (checks.get("total", 0) or statuses.get("total", 0)):
         reasons.append("the repository reported no CI results for this revision")
     return {"passed": not reasons, "reason": "; ".join(reasons) if reasons else "All reported CI results passed",
-            "checked_at": datetime.now(timezone.utc).isoformat()}
+            "checked_at": datetime.now(UTC).isoformat()}
 
 
 async def _refresh_ci_state(gh: GitHubClient, pull_request: dict[str, Any]) -> dict[str, Any]:
@@ -785,7 +837,7 @@ async def _refresh_ci_state(gh: GitHubClient, pull_request: dict[str, Any]) -> d
         statuses = await gh.get_commit_status(repository, head_sha)
     except GitHubError as exc:
         statuses = {"available": False, "reason": str(exc), "head_sha": head_sha}
-    timestamp = datetime.now(timezone.utc).isoformat()
+    timestamp = datetime.now(UTC).isoformat()
     checks["checked_at"] = timestamp
     statuses["checked_at"] = timestamp
     pull_request["checks"] = checks
@@ -820,7 +872,7 @@ async def refresh_status(incident_id: str) -> dict[str, Any]:
             return save_incident(incident)
         if pr_state["merged"]:
             if not incident.get("verification_started_at"):
-                incident["verification_started_at"] = pr_state.get("merged_at") or datetime.now(timezone.utc).isoformat()
+                incident["verification_started_at"] = pr_state.get("merged_at") or datetime.now(UTC).isoformat()
             if not ci_gate["passed"]:
                 incident["status"] = "merged_waiting_verification"
                 add_event(incident_id, "verifier", "verification.blocked_by_ci", ci_gate)
@@ -828,7 +880,7 @@ async def refresh_status(incident_id: str) -> dict[str, Any]:
             argo = await _incident_argocd_status(incident)
             health = await prometheus_health(incident["service"])
             incident["verification"] = {"argocd": argo, "prometheus": health,
-                                         "checked_at": datetime.now(timezone.utc).isoformat()}
+                                         "checked_at": datetime.now(UTC).isoformat()}
             if argo.get("configured") and argo.get("synced") and argo.get("healthy") and health.get("configured") and health.get("healthy"):
                 incident["status"] = "deployed_verifying"
                 add_event(incident_id, "verifier", "deployment.healthy_initial", incident["verification"])
@@ -870,21 +922,21 @@ async def verify_incident(incident_id: str) -> dict[str, Any]:
         save_incident(incident)
         raise HTTPException(409, f"CI gate blocked recovery verification: {ci_gate['reason']}")
     if not incident.get("verification_started_at"):
-        incident["verification_started_at"] = pr.get("merged_at") or datetime.now(timezone.utc).isoformat()
+        incident["verification_started_at"] = pr.get("merged_at") or datetime.now(UTC).isoformat()
     try:
-        merged_at = datetime.fromisoformat(incident["verification_started_at"].replace("Z", "+00:00"))
+        merged_at = datetime.fromisoformat(incident["verification_started_at"])
     except (TypeError, ValueError):
-        merged_at = datetime.now(timezone.utc)
+        merged_at = datetime.now(UTC)
     argo = await _incident_argocd_status(incident)
     health = await prometheus_health(incident["service"])
-    since = merged_at.astimezone(timezone.utc)
+    since = merged_at.astimezone(UTC)
     windows = {}
     long_minutes = settings.verification_window_minutes
     short_minutes = min(5, long_minutes)
     for minutes in dict.fromkeys((short_minutes, long_minutes)):
         windows[str(minutes)] = await prometheus_health_window(incident["service"], minutes, since)
     checks = {"argocd": argo, "prometheus": health, "prometheus_windows": windows,
-              "checked_at": datetime.now(timezone.utc).isoformat(), "started_at": since.isoformat()}
+              "checked_at": datetime.now(UTC).isoformat(), "started_at": since.isoformat()}
     incident["verification"] = checks
     if (argo.get("configured") and argo.get("synced") and argo.get("healthy") and
             all(window.get("configured") and window.get("stable") for window in windows.values())):
@@ -901,7 +953,8 @@ async def verify_incident(incident_id: str) -> dict[str, Any]:
 
 @app.post("/api/v1/webhooks/alertmanager", status_code=202)
 async def alertmanager_webhook(payload: AlertmanagerPayload, x_alertmanager_token: str = Header(default="")) -> dict[str, Any]:
-    accepted, skipped = [], []
+    accepted: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
     for alert in payload.alerts[:50]:
         labels = _bounded_alert_attributes(alert.get("labels"))
         annotations = _bounded_alert_attributes(alert.get("annotations"))

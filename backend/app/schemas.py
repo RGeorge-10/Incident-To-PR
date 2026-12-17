@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
+
 from pydantic import BaseModel, Field, StringConstraints, field_validator
-from typing_extensions import Annotated
 
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
 ServiceName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=63,
@@ -27,7 +27,8 @@ class IncidentCreate(BaseModel):
             if value is None:
                 continue
             if not isinstance(value, (str, int, float, bool)):
-                raise ValueError("Incident label values must be scalar text or numbers")
+                # pydantic reports ValueError as a 422; a TypeError would surface as a 500.
+                raise ValueError("Incident label values must be scalar text or numbers")  # noqa: TRY004
             rendered = str(value)
             if len(rendered) > 500:
                 raise ValueError("Incident label values cannot exceed 500 characters")

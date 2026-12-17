@@ -19,7 +19,15 @@ spec:
         - name: simulator
           image: incident-to-pr/backend:sandbox
           imagePullPolicy: Never
-          command: ["uvicorn", "simulator.main:app", "--host", "0.0.0.0", "--port", "9900"]
+          command:
+            [
+              "uvicorn",
+              "simulator.main:app",
+              "--host",
+              "0.0.0.0",
+              "--port",
+              "9900",
+            ]
           env:
             - name: SIM_PUBLIC_URL
               value: /sim

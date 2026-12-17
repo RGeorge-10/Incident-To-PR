@@ -1,0 +1,13 @@
+# CI matrix on pull request #7 | recorded 2026-12-16T18:31:55Z
+# GitHub-hosted runners. Simulation only: no real cluster, model, GitHub repository or Argo CD.
+
+## First run (commit 49e62b8): Linux failed
+$ gh run view 49871197313 --json jobs
+checks (ubuntu-latest)	failure	Lint (ruff, eslint)
+checks (windows-latest)	success	
+cause: ruff EXE001, 'Shebang is present but file is not executable', on 5 scripts; only checked on POSIX
+
+## Second run (commit a4beb32): both passed
+$ gh run view 49872277594 --json jobs
+checks (ubuntu-latest)	success	Set up job=success; Run actions/checkout@v4=success; Run actions/setup-node@v4=success; Run astral-sh/setup-uv@v10.4.2=success; Bootstrap (no lab tools)=success; Lint (ruff, eslint)=success; Type checks (mypy, tsc)=success; Backend tests (against the in-process simulator)=success; Dashboard build=success; Post Run astral-sh/setup-uv@v10.4.2=success; Post Run actions/setup-node@v4=success; Post Run actions/checkout@v4=success; Complete job=success
+checks (windows-latest)	success	Set up job=success; Run actions/checkout@v4=success; Run actions/setup-node@v4=success; Run astral-sh/setup-uv@v10.4.2=success; Bootstrap (no lab tools)=success; Lint (ruff, eslint)=success; Type checks (mypy, tsc)=success; Backend tests (against the in-process simulator)=success; Dashboard build=success; Post Run astral-sh/setup-uv@v10.4.2=success; Post Run actions/setup-node@v4=success; Post Run actions/checkout@v4=success; Complete job=success

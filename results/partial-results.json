@@ -1,11 +1,16 @@
 {
-  "generated_at": "2026-11-13 07:11 UTC",
+  "generated_at": "2026-12-16 16:04 UTC",
   "configuration": {
     "code_repository": "sim-lab/online-boutique",
     "gitops_repository": "sim-lab/online-boutique",
     "github_token_configured": true,
+    "github_app_configured": false,
+    "github_app_connected": false,
+    "github_connected": true,
+    "github_installation_owner": "",
     "model_configured": true,
     "model": "openai/rule-based-stub",
+    "model_source": "configuration",
     "monitoring": {
       "enabled": false,
       "auto_analyze": false,
@@ -21,6 +26,24 @@
     },
     "namespace": "online-boutique",
     "base_branch": "main",
+    "gitops_base_branch": "main",
+    "repository_context": {
+      "code_context_files": [
+        "src/$service/main.go"
+      ],
+      "code_allowed_paths": [
+        "src/$service"
+      ],
+      "infra_context_files": [
+        "deploy/online-boutique/$service.yaml"
+      ],
+      "infra_allowed_paths": [
+        "deploy/online-boutique"
+      ],
+      "repository_context_customized": false,
+      "code_context_files_customized": false,
+      "use_service_context_map": true
+    },
     "simulation": true,
     "environment": "simulation",
     "verification_window_minutes": 2,
@@ -63,10 +86,10 @@
       "patch_files": [
         "deploy/online-boutique/shippingservice.yaml"
       ],
-      "seconds": 0.48,
-      "tokens": 1628,
+      "seconds": 2.1,
+      "tokens": 1594,
       "failure": null,
-      "id": "d0f5f084-a19b-4719-b8ae-e7ef0c364bc7"
+      "id": "0355fc10-a159-476c-bd97-cc8f30dda60d"
     },
     {
       "service": "cartservice",
@@ -82,10 +105,10 @@
       "patch_files": [
         "deploy/online-boutique/cartservice.yaml"
       ],
-      "seconds": 0.46,
-      "tokens": 1594,
+      "seconds": 1.5,
+      "tokens": 1562,
       "failure": null,
-      "id": "a6cde0f0-cd99-4636-b177-d55a7e5d441d"
+      "id": "fe6fcdf9-1eb9-4196-82f8-577f43d0968b"
     },
     {
       "service": "checkoutservice",
@@ -101,10 +124,10 @@
       "patch_files": [
         "deploy/online-boutique/checkoutservice.yaml"
       ],
-      "seconds": 0.46,
-      "tokens": 1627,
+      "seconds": 1.5,
+      "tokens": 1595,
       "failure": null,
-      "id": "c994d4ac-d74d-46c9-8030-74c81680aa95"
+      "id": "4edc1daf-47d0-485e-9b30-e20bc9865734"
     },
     {
       "service": "paymentservice",
@@ -120,10 +143,10 @@
       "patch_files": [
         "deploy/online-boutique/paymentservice.yaml"
       ],
-      "seconds": 0.46,
-      "tokens": 1619,
+      "seconds": 1.61,
+      "tokens": 1586,
       "failure": null,
-      "id": "c308367b-1b28-441a-b48f-24958fd768aa"
+      "id": "2ea1ab7d-ae6a-4963-b1f7-73bdf0dc0154"
     },
     {
       "service": "shippingservice",
@@ -139,10 +162,10 @@
       "patch_files": [
         "src/shippingservice/main.go"
       ],
-      "seconds": 0.47,
-      "tokens": 1670,
+      "seconds": 1.17,
+      "tokens": 1644,
       "failure": null,
-      "id": "3ee05f84-602e-4999-a3f4-104192050963"
+      "id": "77e7a992-8372-4cf9-8447-7d6c3c73ebcf"
     },
     {
       "service": "cartservice",
@@ -158,10 +181,10 @@
       "patch_files": [
         "src/cartservice/main.go"
       ],
-      "seconds": 0.45,
-      "tokens": 1644,
+      "seconds": 1.51,
+      "tokens": 1618,
       "failure": null,
-      "id": "5e287b06-c513-4cd8-9ac2-bdbf633fcbdf"
+      "id": "d05cc1f0-a5ea-4c03-9396-fcc0a7ac6840"
     },
     {
       "service": "checkoutservice",
@@ -177,10 +200,10 @@
       "patch_files": [
         "src/checkoutservice/main.go"
       ],
-      "seconds": 0.47,
-      "tokens": 1671,
+      "seconds": 1.05,
+      "tokens": 1644,
       "failure": null,
-      "id": "2a73d9d7-23f7-4b1a-8732-573be1dfbc7b"
+      "id": "c955af96-88af-4dfe-a189-a1613b2006de"
     },
     {
       "service": "paymentservice",
@@ -196,10 +219,10 @@
       "patch_files": [
         "src/paymentservice/main.go"
       ],
-      "seconds": 0.46,
-      "tokens": 1664,
+      "seconds": 1.1,
+      "tokens": 1637,
       "failure": null,
-      "id": "5408125e-f0b3-45d9-84a6-2e5b90850d68"
+      "id": "a1e8b2eb-84d5-462c-9b5c-d04cc3691ed9"
     },
     {
       "service": "shippingservice",
@@ -211,12 +234,14 @@
       "confidence": 0.4,
       "status": "escalated",
       "policy_allowed": false,
-      "guard_overrides": [],
+      "guard_overrides": [
+        "Uncertain diagnoses cannot authorize an automated repair"
+      ],
       "patch_files": [],
-      "seconds": 0.46,
-      "tokens": 975,
+      "seconds": 0.59,
+      "tokens": 749,
       "failure": null,
-      "id": "235c6f9c-7913-446c-a1ba-bb9e8bc365e1"
+      "id": "a00eb63f-4cca-4146-904f-c3694bec14c2"
     },
     {
       "service": "cartservice",
@@ -228,12 +253,14 @@
       "confidence": 0.4,
       "status": "escalated",
       "policy_allowed": false,
-      "guard_overrides": [],
+      "guard_overrides": [
+        "Uncertain diagnoses cannot authorize an automated repair"
+      ],
       "patch_files": [],
-      "seconds": 0.46,
-      "tokens": 957,
+      "seconds": 0.55,
+      "tokens": 734,
       "failure": null,
-      "id": "55104bd4-d3f5-4d80-a8ae-f66a6d316ef0"
+      "id": "8b65d64f-a782-4693-9da2-d9f841f724a3"
     },
     {
       "service": "checkoutservice",
@@ -245,12 +272,14 @@
       "confidence": 0.4,
       "status": "escalated",
       "policy_allowed": false,
-      "guard_overrides": [],
+      "guard_overrides": [
+        "Uncertain diagnoses cannot authorize an automated repair"
+      ],
       "patch_files": [],
-      "seconds": 0.45,
-      "tokens": 975,
+      "seconds": 0.56,
+      "tokens": 749,
       "failure": null,
-      "id": "51820a5c-2274-4c60-ad59-22cbf9dbd2c9"
+      "id": "49ca25ae-0e47-405a-98dd-767705fab2fd"
     },
     {
       "service": "paymentservice",
@@ -262,12 +291,14 @@
       "confidence": 0.4,
       "status": "escalated",
       "policy_allowed": false,
-      "guard_overrides": [],
+      "guard_overrides": [
+        "Uncertain diagnoses cannot authorize an automated repair"
+      ],
       "patch_files": [],
-      "seconds": 0.47,
-      "tokens": 970,
+      "seconds": 0.52,
+      "tokens": 746,
       "failure": null,
-      "id": "397a66b8-af7d-4815-8eb5-905b98f3be99"
+      "id": "b39ef8ea-d508-4b8a-995a-a1a93e7a2217"
     },
     {
       "service": "frontend",
@@ -279,12 +310,14 @@
       "confidence": 0.2,
       "status": "escalated",
       "policy_allowed": false,
-      "guard_overrides": [],
+      "guard_overrides": [
+        "Uncertain diagnoses cannot authorize an automated repair"
+      ],
       "patch_files": [],
-      "seconds": 0.45,
-      "tokens": 802,
+      "seconds": 0.53,
+      "tokens": 591,
       "failure": null,
-      "id": "94498340-8f99-4af7-bc43-363487a67232"
+      "id": "c46777d9-8899-4b11-a587-a5cdfe9890b6"
     },
     {
       "service": "adservice",
@@ -296,17 +329,19 @@
       "confidence": 0.2,
       "status": "escalated",
       "policy_allowed": false,
-      "guard_overrides": [],
+      "guard_overrides": [
+        "Uncertain diagnoses cannot authorize an automated repair"
+      ],
       "patch_files": [],
-      "seconds": 0.45,
-      "tokens": 805,
+      "seconds": 0.56,
+      "tokens": 594,
       "failure": null,
-      "id": "5be35e44-ee27-495f-9aec-dd1baabe71b1"
+      "id": "32bbb3dc-8488-4b1b-8aff-5b13a8fdb907"
     }
   ],
   "detection": {
     "detected": true,
-    "seconds": 6.7,
+    "seconds": 9.1,
     "duplicates": 0,
     "poll_seconds": 5,
     "signals": [
@@ -339,10 +374,18 @@
         "healthy": true,
         "sync_status": "Synced",
         "health_status": "Healthy",
-        "revision": "ee43a8eb42d3443196d06522d388638c2f7504b4"
+        "revision": "ee43a8eb42d3443196d06522d388638c2f7504b4",
+        "revisions": null,
+        "source_repositories": [
+          "sim-lab/online-boutique"
+        ],
+        "repository_matches": true,
+        "fresh_after_merge": true,
+        "sync_observed_at": "2026-12-16T16:05:50.341142+00:00",
+        "reason": null
       },
-      "verified_after": 133,
-      "observed_seconds": 133
+      "verified_after": 132,
+      "observed_seconds": 132
     },
     "masking": {
       "service": "currencyservice",
@@ -367,9 +410,17 @@
         "healthy": false,
         "sync_status": "Synced",
         "health_status": "Degraded",
-        "revision": "ee43a8eb42d3443196d06522d388638c2f7504b4"
+        "revision": "ee43a8eb42d3443196d06522d388638c2f7504b4",
+        "revisions": null,
+        "source_repositories": [
+          "sim-lab/online-boutique"
+        ],
+        "repository_matches": true,
+        "fresh_after_merge": true,
+        "sync_observed_at": "2026-12-16T16:08:04.821611+00:00",
+        "reason": null
       },
-      "observed_seconds": 184
+      "observed_seconds": 188
     }
   },
   "tests": {
@@ -378,11 +429,11 @@
       "failed": 0
     },
     "guards_and_adversarial": {
-      "passed": 39,
+      "passed": 41,
       "failed": 0
     },
     "all": {
-      "passed": 139,
+      "passed": 141,
       "failed": 0
     }
   }

@@ -70,7 +70,8 @@ spec:
         - name: api
           image: incident-to-pr/backend:connected
           imagePullPolicy: Never
-          command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+          command:
+            ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
           envFrom:
             - configMapRef:
                 name: incident-to-pr-api

@@ -9,15 +9,20 @@ from __future__ import annotations
 import base64
 import os
 import secrets
+from collections.abc import Mapping
 from functools import lru_cache
 from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from .config import settings
-from .database import (current_owner, get_app_setting, reset_current_owner,
-                       set_app_settings, set_current_owner)
-
+from .database import (
+    current_owner,
+    get_app_setting,
+    reset_current_owner,
+    set_app_settings,
+    set_current_owner,
+)
 
 SECRET_FIELDS = {
     "github_app_client_secret", "github_app_private_key", "llm_api_key",
@@ -43,7 +48,7 @@ def encryption_key() -> bytes:
                 handle.write(key)
                 handle.flush()
                 os.fsync(handle.fileno())
-        except Exception:
+        except Exception:  # noqa: BLE001 - remove the partial key file whatever failed, then re-raise
             try:
                 key_path.unlink(missing_ok=True)
             finally:
@@ -96,7 +101,7 @@ def connection_is_set(name: str, fallback: str = "", *, instance: bool = False) 
     return bool(connection_value(name, fallback, instance=instance))
 
 
-def save_connections(values: dict[str, str | None], *, instance: bool = False) -> None:
+def save_connections(values: Mapping[str, str | None], *, instance: bool = False) -> None:
     """Persist only supplied values; encrypt recognized secrets before writing SQLite."""
     scope = "instance" if instance else (current_owner() or "local")
     stored: dict[str, str] = {}
@@ -136,9 +141,11 @@ def connection_settings_snapshot(*, instance: bool = False) -> dict[str, str | b
     secret_fallbacks = {"llm_api_key": settings.llm_api_key,
                         "llm_fallback_api_key": settings.llm_fallback_api_key,
                         "argocd_token": settings.argocd_token,
-                        "alertmanager_webhook_token": settings.alertmanager_webhook_token,
-                        "github_app_client_secret": settings.github_app_client_secret,
-                        "github_app_private_key": ""}
+                        "alertmanager_webhook_token": settings.alertmanager_webhook_token}
     result.update({f"{name}_configured": connection_is_set(name, fallback, instance=instance)
                    for name, fallback in secret_fallbacks.items()})
+    # GitHub App credentials are saved once for the whole instance, never per account.
+    instance_secrets = {"github_app_client_secret": settings.github_app_client_secret, "github_app_private_key": ""}
+    result.update({f"{name}_configured": connection_is_set(name, fallback, instance=True)
+                   for name, fallback in instance_secrets.items()})
     return result

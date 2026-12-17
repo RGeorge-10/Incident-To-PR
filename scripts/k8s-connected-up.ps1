@@ -36,20 +36,30 @@ if (-not $application) {
     Write-Host 'Argo CD Application is not configured yet. You can connect GitHub and configure repositories in the dashboard; rerun lab-up.ps1 after saving a GitOps repository.'
 }
 
-# All GitHub App and provider credentials are entered in the dashboard after it starts.
-# Remote operators may optionally inject DASHBOARD_SETUP_TOKEN as a Kubernetes Secret.
-$setupToken = $env:DASHBOARD_SETUP_TOKEN
-if (-not $setupToken -and (Test-Path -LiteralPath $envPath)) {
+# GitHub App credentials are entered in the dashboard after it starts.
+# DASHBOARD_SETUP_TOKEN, LLM_API_KEY and LLM_MODEL are optional defaults: when the environment
+# or .env sets them, they are stored as a Kubernetes Secret in this kind cluster (D-126).
+$secretNames = @('DASHBOARD_SETUP_TOKEN','LLM_API_KEY','LLM_MODEL')
+$secretData = [ordered]@{}
+foreach ($name in $secretNames) {
+    $value = [Environment]::GetEnvironmentVariable($name)
+    if ($value) { $secretData[$name] = $value }
+}
+if (Test-Path -LiteralPath $envPath) {
     foreach ($line in Get-Content -LiteralPath $envPath) {
-        if ($line -match '^\s*DASHBOARD_SETUP_TOKEN\s*=(.*)$') { $setupToken = $matches[1].Trim().Trim('"').Trim("'") }
+        if ($line -match '^\s*([A-Z_]+)\s*=(.*)$' -and $secretNames -contains $matches[1] -and -not $secretData.Contains($matches[1])) {
+            $value = $matches[2].Trim().Trim('"').Trim("'")
+            if ($value) { $secretData[$matches[1]] = $value }
+        }
     }
 }
-if ($setupToken) {
+if ($secretData.Count -gt 0) {
     $secret = [ordered]@{ apiVersion = 'v1'; kind = 'Secret'; type = 'Opaque'
         metadata = [ordered]@{ name = 'incident-to-pr-secrets'; namespace = $Namespace }
-        stringData = [ordered]@{ DASHBOARD_SETUP_TOKEN = $setupToken } }
-    (ConvertTo-Json -InputObject $secret -Depth 8 -Compress) | & $Kubectl --context $Context apply -f -
-    if ($LASTEXITCODE -ne 0) { throw 'Could not apply the remote dashboard setup token.' }
+        stringData = $secretData }
+    (ConvertTo-Json -InputObject $secret -Depth 8 -Compress) | & $Kubectl --context $Context apply -f - | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Could not apply the connected profile secret.' }
+    Write-Host "Stored in the cluster secret: $($secretData.Keys -join ', ')"
 }
 
 Write-Host 'Building backend and web images…'

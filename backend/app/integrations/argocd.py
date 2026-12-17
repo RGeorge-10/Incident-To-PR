@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -57,8 +57,8 @@ def _timestamp(value: Any) -> datetime | None:
     if not isinstance(value, str) or not value.strip():
         return None
     try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+        parsed = datetime.fromisoformat(value)
+        return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
     except ValueError:
         return None
 
@@ -116,7 +116,7 @@ async def application_status(expected_repository: str | None = None,
         if not (argocd_url() and argocd_token()):
             return {"configured": True, "synced": False, "healthy": False,
                     "reason": f"Read-only Kubernetes API query failed ({exc.status})"}
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - any Argo CD read failure is reported as not verified (fail closed)
         if not argocd_url() or not argocd_token():
             return {"configured": False, "synced": False, "healthy": False,
                     "reason": f"Read-only Kubernetes API unavailable: {type(exc).__name__}"}
@@ -128,6 +128,6 @@ async def application_status(expected_repository: str | None = None,
             response.raise_for_status()
             payload = response.json()
         return _status(payload, expected_repository, merged_at)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - any Argo CD read failure is reported as not verified (fail closed)
         return {"configured": True, "synced": False, "healthy": False,
                 "reason": f"Argo CD status query failed: {type(exc).__name__}"}

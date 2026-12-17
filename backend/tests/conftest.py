@@ -10,7 +10,7 @@ import sqlite3
 import tempfile
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -48,12 +48,12 @@ os.environ.update({
     "SIM_SYNC_DELAY_SECONDS": "0", "SIM_PUBLIC_URL": "/sim", "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost",
 })
 
-from fastapi.testclient import TestClient  # noqa: E402
-
-from app import database  # noqa: E402
-from app.config import settings  # noqa: E402
-from app.main import app  # noqa: E402
-from simulator.main import app as sim_app, world  # noqa: E402
+from app import database
+from app.config import settings
+from app.main import app
+from fastapi.testclient import TestClient
+from simulator.main import app as sim_app
+from simulator.main import world
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -134,7 +134,7 @@ def age_world(seconds: float) -> None:
 
 def backdate_merge(incident_id: str, seconds: float) -> None:
     incident = database.get_incident(incident_id)
-    incident["verification_started_at"] = (datetime.now(timezone.utc) - timedelta(seconds=seconds)).isoformat()
+    incident["verification_started_at"] = (datetime.now(UTC) - timedelta(seconds=seconds)).isoformat()
     database.save_incident(incident)
 
 

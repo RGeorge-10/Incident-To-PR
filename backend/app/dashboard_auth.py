@@ -16,8 +16,12 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from .config import settings
 from .connection_settings import connection_value, encryption_key
-from .database import get_app_setting, reset_current_owner, set_app_settings, set_current_owner
-
+from .database import (
+    get_app_setting,
+    reset_current_owner,
+    set_app_settings,
+    set_current_owner,
+)
 
 SESSION_SECONDS = 8 * 60 * 60
 

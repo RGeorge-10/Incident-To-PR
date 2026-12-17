@@ -9,6 +9,7 @@ if (-not (kind get clusters | Select-String '^incident-to-pr$')) {
     kind create cluster --config (Join-Path $Root 'lab\kind-config.yaml') --wait 5m
 }
 kubectl config use-context $Context | Out-Null
+Assert-KubeContext -Expected $Context
 kubectl create namespace online-boutique --dry-run=client -o yaml | kubectl apply -f -
 kubectl create namespace observability --dry-run=client -o yaml | kubectl apply -f -
 kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -

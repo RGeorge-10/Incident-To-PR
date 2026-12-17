@@ -1,0 +1,17 @@
+# browser smoke test | commit 1fbd163 | 2026-12-16T17:46:12Z | Windows 11 | cluster: none, model: rule-based stub, GitHub: simulated, Argo CD: simulated
+$ node frontend/e2e/smoke.mjs http://127.0.0.1:3111
+• reset the simulated world … ok
+• overview renders a healthy fleet … ok
+• enable automatic detection … ok
+• inject a capacity fault and wait for the automatic incident … ok
+• analyze: evidence, diagnosis, policy gate, proposal … ok
+• a pull request cannot be opened before approval … ok
+• approve and open the pull request … ok
+• merge on the simulated GitHub page (the human reviewer) … ok
+• refresh: Argo CD syncs and the fleet recovers … ok
+• manual report without supporting telemetry escalates … ok
+• recovery is verified only after the sustained window … ok
+• narrow viewport has no horizontal overflow … ok
+
+Smoke test passed.
+exit=0

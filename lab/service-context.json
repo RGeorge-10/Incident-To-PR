@@ -2,9 +2,7 @@
   "_comment": "Source files offered to the model for a CODE_FIX, per Online Boutique service. Verified against GoogleCloudPlatform/microservices-demo v0.10.7. redis-cart has no source in the repository. MAX_PATCH_FILES limits how many of these one proposal may change.",
   "services": {
     "adservice": {
-      "code": [
-        "src/adservice/src/main/java/hipstershop/AdService.java"
-      ]
+      "code": ["src/adservice/src/main/java/hipstershop/AdService.java"]
     },
     "cartservice": {
       "code": [
@@ -21,15 +19,10 @@
       ]
     },
     "currencyservice": {
-      "code": [
-        "src/currencyservice/server.js"
-      ]
+      "code": ["src/currencyservice/server.js"]
     },
     "emailservice": {
-      "code": [
-        "src/emailservice/email_server.py",
-        "src/emailservice/logger.py"
-      ]
+      "code": ["src/emailservice/email_server.py", "src/emailservice/logger.py"]
     },
     "frontend": {
       "code": [
@@ -40,9 +33,7 @@
       ]
     },
     "loadgenerator": {
-      "code": [
-        "src/loadgenerator/locustfile.py"
-      ]
+      "code": ["src/loadgenerator/locustfile.py"]
     },
     "paymentservice": {
       "code": [

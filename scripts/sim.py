@@ -100,7 +100,7 @@ def main() -> int:
         for process in processes:
             if process.poll() is None:
                 if os.name == "nt":  # npm is a .cmd shim on Windows; stop its whole process tree
-                    subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True)
+                    subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, check=False)
                 else:
                     process.terminate()
         for process in processes:
