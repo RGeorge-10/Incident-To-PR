@@ -20,6 +20,7 @@ from ..database import (
     set_current_owner,
 )
 from ..integrations.telemetry import prometheus_unhealthy_deployments
+from .budget import kill_switch_on
 from .incident_ops import start_analysis
 from .runtime_config import active_repository_context, auto_monitor_config
 
@@ -85,7 +86,7 @@ async def _monitor_once() -> None:
                 add_event(incident_id, "automatic-monitor", "health.anomaly_confirmed", {
                     "consecutive_polls": state["unhealthy_polls"], "poll_interval_seconds": POLL_SECONDS,
                     "missing_replicas": item["missing_replicas"]})
-                if options["auto_analyze"]:
+                if options["auto_analyze"] and not kill_switch_on():
                     add_event(incident_id, "automatic-monitor", "analysis.triggered_automatically", {
                         "human_approval_still_required": True})
                     start_analysis(incident)

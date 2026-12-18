@@ -49,6 +49,13 @@ export type Incident = {
   labels?: Json;
   evidence: Evidence[];
   diagnosis?: Diagnosis | null;
+  briefing?: {
+    symptoms: string;
+    likely_cause: string;
+    ruled_out: string[];
+    why_escalated: string[];
+    next_checks: string[];
+  } | null;
   decision?: {
     action?: string;
     confidence?: number;

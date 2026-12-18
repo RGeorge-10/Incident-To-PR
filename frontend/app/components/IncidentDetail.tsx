@@ -318,6 +318,7 @@ export function IncidentDetail({
 
       <div className="detail-grid">
         <DiagnosisCard incident={incident} />
+        <BriefingCard incident={incident} />
         <PolicyCard incident={incident} />
       </div>
 
@@ -389,7 +390,7 @@ function NextStep({
     ],
     escalated: [
       "Escalated to a human",
-      "No automated change was proposed. A person owns this incident from here.",
+      "Automation has stopped. A person owns this incident from here; see the briefing below.",
     ],
     policy_denied: [
       "Blocked by the policy gate",
@@ -415,6 +416,42 @@ function NextStep({
         <p>{body}</p>
       </div>
     </div>
+  );
+}
+
+/** What a person taking over an escalated incident needs to know. */
+function BriefingCard({ incident }: { incident: Incident }) {
+  const briefing = incident.briefing;
+  if (incident.status !== "escalated" || !briefing) return null;
+  const lists: Array<[string, string[]]> = [
+    ["Why this was escalated", briefing.why_escalated],
+    ["Ruled out", briefing.ruled_out],
+    ["Suggested next checks", briefing.next_checks],
+  ];
+  return (
+    <Card eyebrow="Escalation" title="Briefing for the person taking over">
+      <p>
+        <b>Symptoms:</b> {briefing.symptoms}
+      </p>
+      {briefing.likely_cause && (
+        <p>
+          <b>Likely cause:</b> {briefing.likely_cause}
+        </p>
+      )}
+      {lists.map(
+        ([title, items]) =>
+          items.filter(Boolean).length > 0 && (
+            <div key={title}>
+              <b>{title}</b>
+              <ul>
+                {items.filter(Boolean).map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          ),
+      )}
+    </Card>
   );
 }
 

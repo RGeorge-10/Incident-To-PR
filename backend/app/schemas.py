@@ -98,3 +98,8 @@ class ConnectionSettingsUpdate(BaseModel):
     argocd_application: str = Field(default="online-boutique", max_length=200)
     argocd_token: str = Field(default="", max_length=4000)
     alertmanager_webhook_token: str = Field(default="", max_length=4000)
+
+
+class KillSwitchUpdate(BaseModel):
+    on: bool
+    reviewer: ShortText = "operator"

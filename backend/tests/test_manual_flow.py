@@ -121,7 +121,7 @@ def test_infra_patch_that_masks_a_code_fault_is_not_verified(api):
     refreshed = api.post(f"/api/v1/incidents/{iid}/refresh").json()
     assert refreshed["status"] == "merged_waiting_verification"
     age_world(600)
-    backdate_merge(iid, 300)
+    backdate_merge(iid, 200)  # past the 2-minute window, before the 4-minute point where a revert is proposed (M7)
     assert api.post(f"/api/v1/incidents/{iid}/verify").json()["status"] == "merged_waiting_verification"
 
 

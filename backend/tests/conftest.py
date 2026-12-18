@@ -16,6 +16,11 @@ from pathlib import Path
 import httpx
 import pytest
 import uvicorn
+from hypothesis import settings as hypothesis_settings
+
+hypothesis_settings.register_profile("default", max_examples=200, deadline=None)
+hypothesis_settings.register_profile("thorough", max_examples=10000, deadline=None)
+hypothesis_settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "default"))
 
 
 def _free_port() -> int:
@@ -85,7 +90,7 @@ def clean_state(simulator):
     world.reset()
     database.init_db()
     with sqlite3.connect(settings.database_path) as db:
-        for table in ("audit_events", "incidents", "app_settings", "monitor_state"):
+        for table in ("audit_events", "incidents", "app_settings", "monitor_state", "model_usage"):
             db.execute(f"DELETE FROM {table}")
     yield
 
@@ -149,3 +154,7 @@ def inject_fault(service: str, kind: str, age_seconds: float = 120) -> None:
     sim_post("/sim/faults", {"service": service, "kind": kind})
     with world.lock:
         world.faults[service]["started"] = time.time() - age_seconds
+
+
+def pytest_addoption(parser):
+    parser.addoption("--adversarial-report", default=None, help="write the M2 adversarial change-set results to this file")

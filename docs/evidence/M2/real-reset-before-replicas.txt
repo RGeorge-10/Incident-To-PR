@@ -1,0 +1,7 @@
+# real-reset-before-replicas | commit 3ae53f3 | 2026-12-17T21:22:39+00:00 | Windows 11
+$ uv run python C:\Users\dheer\Incident-To-PR-1\scripts\tasks.py reset
+$ uv run --no-project --python 3.11 --with-requirements C:\Users\dheer\Incident-To-PR-1\backend\requirements-lock.txt --with-requirements C:\Users\dheer\Incident-To-PR-1\backend\requirements-dev.txt python C:\Users\dheer\Incident-To-PR-1\scripts\reset.py
+Dheeran-git/microservices-demo@main matches baseline at 020e8c0
+Argo CD Synced and Healthy after 11 s
+error: Command failed with exit code 1073807364: uv run --no-project --python 3.11 --with-requirements C:\Users\dheer\Incident-To-PR-1\backend\requirements-lock.txt --with-requirements C:\Users\dheer\Incident-To-PR-1\backend\requirements-dev.txt python C:\Users\dheer\Incident-To-PR-1\scripts\reset.py
+exit=1073807364

@@ -1,0 +1,11 @@
+# Journey prober for the lab (docs/PLAN.md, M3). Lab infrastructure, like Prometheus:
+# applied by scripts/lab-up.ps1, not deployed by Argo CD and never changed by the application.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: online-boutique
+resources:
+  - prober.yaml
+configMapGenerator:
+  - name: incident-to-pr-prober
+    files:
+      - prober.py

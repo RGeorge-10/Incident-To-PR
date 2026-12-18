@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import pytest
-from app.services.policy import validate_proposal
+from app.services.policy import validate_proposal as gate
 from app.services.runtime_config import for_service, normalize_github_repository
 
 BASE = """apiVersion: apps/v1
@@ -20,6 +20,16 @@ spec:
 PATH = "deploy/online-boutique/shippingservice.yaml"
 INFRA = {"action": "INFRA_FIX"}
 CODE = {"action": "CODE_FIX"}
+
+
+def validate_proposal(decision, patches, service="", allowed_paths=None, actions=None):
+    """The gate, with the declaration these tests assume: every INFRA patch declares `set_replicas: 3`.
+
+    Each denial below must therefore come from the rule under test, not from a missing declaration.
+    """
+    if actions is None and decision == INFRA and isinstance(patches, list) and patches and isinstance(patches[0], dict):
+        actions = [{"type": "set_replicas", "path": patches[0].get("path"), "value": 3}]
+    return gate(decision, patches, service, allowed_paths, actions=actions)
 
 
 def infra(content: str, path: str = PATH, base: str = BASE, sha: str = "abc") -> list[dict]:

@@ -63,6 +63,12 @@ def init_db() -> None:
         db.execute("""CREATE TABLE IF NOT EXISTS app_settings (
             key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL
         )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS model_usage (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, occurred_at TEXT NOT NULL, incident_id TEXT NOT NULL,
+            stage TEXT NOT NULL, model TEXT NOT NULL, prompt_tokens INTEGER NOT NULL,
+            completion_tokens INTEGER NOT NULL, cost_usd REAL
+        )""")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_model_usage_time ON model_usage(occurred_at)")
         monitor_columns = {row[1] for row in db.execute("PRAGMA table_info(monitor_state)")}
         monitor_pk = [row[1] for row in sorted(db.execute("PRAGMA table_info(monitor_state)"), key=lambda item: item[5]) if row[5]]
         if monitor_columns and monitor_pk != ["owner", "service"]:
@@ -92,6 +98,40 @@ def get_app_setting(key: str, default: str = "") -> str:
     with _connect() as db:
         row = db.execute("SELECT value FROM app_settings WHERE key=?", (_setting_key(key),)).fetchone()
     return row["value"] if row else default
+
+
+def get_global_setting(key: str, default: str = "") -> str:
+    """A setting shared by every account, such as the kill switch."""
+    with _connect() as db:
+        row = db.execute("SELECT value FROM app_settings WHERE key=?", (f"global:{key}",)).fetchone()
+    return row["value"] if row else default
+
+
+def set_global_setting(key: str, value: str) -> None:
+    with _connect() as db:
+        db.execute("INSERT INTO app_settings(key,value,updated_at) VALUES(?,?,?) "
+                   "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                   (f"global:{key}", value, now_iso()))
+
+
+def record_model_usage(incident_id: str, stage: str, model: str, prompt_tokens: int, completion_tokens: int,
+                       cost_usd: float | None) -> None:
+    with _connect() as db:
+        db.execute("INSERT INTO model_usage(occurred_at,incident_id,stage,model,prompt_tokens,completion_tokens,cost_usd) "
+                   "VALUES(?,?,?,?,?,?,?)", (now_iso(), incident_id, stage, model, prompt_tokens, completion_tokens, cost_usd))
+
+
+def model_usage_totals(incident_id: str | None = None, model: str | None = None, since: str | None = None) -> dict[str, Any]:
+    """Requests, tokens and known cost of recorded model calls, optionally narrowed."""
+    clauses, values = ["1=1"], []
+    for column, value, operator in (("incident_id", incident_id, "="), ("model", model, "="), ("occurred_at", since, ">=")):
+        if value is not None:
+            clauses.append(f"{column} {operator} ?")
+            values.append(value)
+    with _connect() as db:
+        row = db.execute("SELECT COUNT(*) AS requests, COALESCE(SUM(prompt_tokens + completion_tokens), 0) AS tokens, "
+                         f"SUM(cost_usd) AS cost_usd FROM model_usage WHERE {' AND '.join(clauses)}", values).fetchone()
+    return {"requests": row["requests"], "tokens": row["tokens"], "cost_usd": row["cost_usd"]}
 
 
 def set_app_settings(values: dict[str, str]) -> None:

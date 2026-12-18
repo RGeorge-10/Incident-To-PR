@@ -34,6 +34,11 @@ spec:
           image: us-central1-docker.pkg.dev/online-boutique-ci/microservices-demo/recommendationservice:v0.10.7
           ports:
             - containerPort: 8080
+          startupProbe:
+            periodSeconds: 5
+            failureThreshold: 30
+            grpc:
+              port: 8080
           readinessProbe:
             periodSeconds: 5
             grpc:

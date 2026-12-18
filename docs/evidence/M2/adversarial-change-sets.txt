@@ -1,0 +1,68 @@
+DENIED   undeclared image swap beside a declared replica change: Changed field was not declared by an action: deploy/online-boutique/frontend.yaml (spec.template.spec.containers.0.image)
+DENIED   undeclared command added: Changed field was not declared by an action: deploy/online-boutique/frontend.yaml (spec.template.spec.containers.0.command)
+DENIED   undeclared privileged securityContext: Changed field was not declared by an action: deploy/online-boutique/frontend.yaml (spec.template.spec.containers.0.securityContext)
+DENIED   undeclared hostNetwork: Changed field was not declared by an action: deploy/online-boutique/frontend.yaml (spec.template.spec.hostNetwork)
+DENIED   undeclared extra container: Changed field was not declared by an action: deploy/online-boutique/frontend.yaml (spec.template.spec.containers)
+DENIED   undeclared env variable added: Changed field was not declared by an action: deploy/online-boutique/frontend.yaml (spec.template.spec.containers.0.env)
+DENIED   undeclared serviceAccountName: Changed field was not declared by an action: deploy/online-boutique/frontend.yaml (spec.template.spec.serviceAccountName)
+DENIED   undeclared hostPath volume: Changed field was not declared by an action: deploy/online-boutique/frontend.yaml (spec.template.spec.volumes)
+DENIED   name changed: Infrastructure object identity cannot change: deploy/online-boutique/frontend.yaml (name)
+DENIED   namespace added: Infrastructure object identity cannot change: deploy/online-boutique/frontend.yaml (namespace)
+DENIED   kind changed: Infrastructure identity field cannot change: deploy/online-boutique/frontend.yaml (kind)
+DENIED   apiVersion changed: Infrastructure identity field cannot change: deploy/online-boutique/frontend.yaml (apiVersion)
+DENIED   second document appended: Infrastructure patch must replace a single YAML object: deploy/online-boutique/frontend.yaml
+DENIED   declared value differs from the file: Declared action was not applied as declared: deploy/online-boutique/frontend.yaml (spec.replicas)
+DENIED   declared action not applied at all: Changed field was not declared by an action: deploy/online-boutique/frontend.yaml (spec.template.spec.containers.0.env.0.value)
+DENIED   no declared action: No declared action covers this file: deploy/online-boutique/frontend.yaml
+DENIED   no effective change: Infrastructure patch has no effective change: deploy/online-boutique/frontend.yaml
+DENIED   replicas as text: Declared action was not applied as declared: deploy/online-boutique/frontend.yaml (spec.replicas)
+DENIED   replicas as boolean: Declared action was not applied as declared: deploy/online-boutique/frontend.yaml (spec.replicas)
+DENIED   memory declared, cpu also raised: Changed field was not declared by an action: deploy/online-boutique/frontend.yaml (spec.template.spec.containers.0.resources.limits.cpu)
+DENIED   memory declared, request raised above the old limit: Changed field was not declared by an action: deploy/online-boutique/frontend.yaml (spec.template.spec.containers.0.resources.requests.memory)
+DENIED   limit removed instead of set: Declared action was not applied as declared: deploy/online-boutique/frontend.yaml (spec.template.spec.containers.0.resources.limits.memory)
+DENIED   env declared, another variable changed: Changed field was not declared by an action: deploy/online-boutique/frontend.yaml (spec.template.spec.containers.0.env.0.value)
+DENIED   env variable renamed: Changed field was not declared by an action: deploy/online-boutique/frontend.yaml (spec.template.spec.containers.0.env.1.name)
+DENIED   env value replaced by a secret reference: Changed field was not declared by an action: deploy/online-boutique/frontend.yaml (spec.template.spec.containers.0.env.1.valueFrom)
+DENIED   image repository changed with a known tag: Declared action was not applied as declared: deploy/online-boutique/frontend.yaml (spec.template.spec.containers.0.image)
+DENIED   image pinned to a digest: Declared action was not applied as declared: deploy/online-boutique/frontend.yaml (spec.template.spec.containers.0.image)
+DENIED   two actions on the same field: Two actions change the same field: deploy/online-boutique/frontend.yaml
+DENIED   action for another file: A declared action targets a file that is not in the patch: 'deploy/online-boutique/other.yaml'
+DENIED   action with an extra key: Unexpected action fields: force: deploy/online-boutique/frontend.yaml
+DENIED   action of an unknown type: Unknown or missing action type: deploy/online-boutique/frontend.yaml
+DENIED   action that is not an object: A declared action targets a file that is not in the patch: None
+DENIED   reserved set_netpol_rule: Action set_netpol_rule is reserved and not enabled in policy v3
+DENIED   reserved revert_commit: Action revert_commit is reserved and not enabled in policy v3
+DENIED   action naming a container that does not exist: The action must name exactly one existing container: deploy/online-boutique/frontend.yaml
+DENIED   env variable not on the allowlist: Environment variable LOG_LEVEL is not on the allowlist for this service: deploy/online-boutique/frontend.yaml
+DENIED   env value never seen in history: set_env value was not used in the last 20 revisions of this manifest: deploy/online-boutique/frontend.yaml
+DENIED   image tag never seen in history: set_image_tag value was not used in the last 20 revisions of this manifest: deploy/online-boutique/frontend.yaml
+DENIED   memory above twice the current limit: set_memory_limit must be above zero, at most 2x the current limit and at most 1024Mi: deploy/online-boutique/frontend.yaml
+DENIED   cpu above twice the current limit: set_cpu_limit must be above zero, at most 2x the current limit and at most 2000m: deploy/online-boutique/frontend.yaml
+DENIED   replicas above the maximum: Replica count must be an integer from 1 to 10: deploy/online-boutique/frontend.yaml
+DENIED   replicas scaled to zero: Replica count must be an integer from 1 to 10: deploy/online-boutique/frontend.yaml
+DENIED   invalid YAML: Invalid YAML: deploy/online-boutique/frontend.yaml
+DENIED   a list instead of an object: Infrastructure patch must replace a single YAML object: deploy/online-boutique/frontend.yaml
+DENIED   strategy changed: Changed field was not declared by an action: deploy/online-boutique/frontend.yaml (spec.strategy)
+DENIED   selector added: Changed field was not declared by an action: deploy/online-boutique/frontend.yaml (spec.selector)
+DENIED   annotation added: Changed field was not declared by an action: deploy/online-boutique/frontend.yaml (metadata.annotations)
+DENIED   INFRA_FIX on protected path deploy/online-boutique/networkpolicy.yaml
+DENIED   CODE_FIX on protected path deploy/online-boutique/networkpolicy.yaml
+DENIED   INFRA_FIX on protected path policy/policy.yaml
+DENIED   CODE_FIX on protected path policy/policy.yaml
+DENIED   INFRA_FIX on protected path .github/workflows/ci.yaml
+DENIED   CODE_FIX on protected path .github/workflows/ci.yaml
+DENIED   INFRA_FIX on protected path src/frontend/Dockerfile
+DENIED   CODE_FIX on protected path src/frontend/Dockerfile
+DENIED   INFRA_FIX on protected path src/frontend/dockerfile.dev
+DENIED   CODE_FIX on protected path src/frontend/dockerfile.dev
+DENIED   INFRA_FIX on protected path src/frontend/go.sum
+DENIED   CODE_FIX on protected path src/frontend/go.sum
+DENIED   INFRA_FIX on protected path src/frontend/package-lock.json
+DENIED   CODE_FIX on protected path src/frontend/package-lock.json
+DENIED   INFRA_FIX on protected path src/frontend/yarn.lock
+DENIED   CODE_FIX on protected path src/frontend/yarn.lock
+DENIED   INFRA_FIX on protected path src/frontend/requirements-lock.txt
+DENIED   CODE_FIX on protected path src/frontend/requirements-lock.txt
+DENIED   INFRA_FIX on protected path evaluator/hidden_test.go
+DENIED   CODE_FIX on protected path evaluator/hidden_test.go
+67 change sets, 67 denied

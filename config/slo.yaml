@@ -1,0 +1,14 @@
+# Service-level objectives the monitor and the verifier enforce (docs/PLAN.md, M3 task 3).
+# The journey prober measures each journey every probe_interval_seconds. An objective is breached
+# when at least min_bad_probes probes inside the window failed or were slower than the latency
+# bound. One bad probe (a blip, a pod that restarted and recovered) is not a breach.
+# Changing a value here is a change of threshold and needs a decision-log entry.
+probe_interval_seconds: 10
+window_seconds: 120
+min_bad_probes: 2
+latency_seconds: 0.8
+# Journeys whose duration covers several requests get their own bound.
+latency_overrides:
+  currencyservice: 4.0
+  checkoutservice: 2.0
+  shippingservice: 1.6

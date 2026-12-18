@@ -11,6 +11,7 @@ import type {
 } from "../lib/types";
 import { Badge, Card, Icon } from "./ui";
 import { ConnectionSettingsCard } from "./ConnectionSettingsCard";
+import { KillSwitchCard } from "./KillSwitch";
 
 type Props = {
   configuration: Configuration | null;
@@ -621,6 +622,8 @@ export function Setup({
           })}
         </ul>
       </Card>
+
+      <KillSwitchCard />
 
       <Card eyebrow="Safety policy" title="What the agents can and cannot do">
         <ul className="rules">

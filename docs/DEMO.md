@@ -49,6 +49,29 @@ Do step 11 last: Argo CD health covers the whole application, so a second unreso
 
 If you are short on time, do steps 1–8 and 10 only.
 
+## Live demo on the real lab (kind, Argo CD, your fork, a Claude model)
+
+Use this instead of the simulation when the lab is up. Everything here is real.
+
+Start (each in the repository root, with `KUBECONFIG` set to `.local/lab-kubeconfig`):
+
+1. `scripts/observer-kubeconfig.ps1` and `scripts/port-forward.ps1` (PowerShell 7).
+2. `uv run python scripts/tasks.py dev`, then open http://127.0.0.1:3000.
+3. `uv run python scripts/tasks.py reset` to put the fork and cluster at the baseline.
+4. `uv run python scripts/tasks.py smoke -- --fault replicas --stop-at-review` commits a fault to the fork and stops when the application's proposal is waiting for you. About 100 seconds.
+
+Show, in order:
+
+1. **Overview**: `currencyservice` at zero; the incident opened by the monitor with the signals `scaled_to_zero` and `slo_success_breach` (the second comes from the journey prober).
+2. **The incident**: evidence from Prometheus, Loki, Kubernetes and Git history; the diagnosis naming the exact commit; the decision; the typed action `set_replicas: 1`; the one-line diff with **Open on GitHub**; the policy result (`v3`).
+3. **Approve**, then **Open pull request**. Approval must happen within 30 minutes of the analysis; otherwise choose **Analyze** again first.
+4. On GitHub, merge the pull request yourself. The application cannot. Argo CD deploys it and the service comes back in about a minute.
+5. **Connections & policy**: the usage card with today's tokens against the caps, and the kill switch.
+
+Say plainly: the incident stays at "merged, verifying" and does not reach "verified", because the fork runs no CI on manifest changes and the verifier refuses to pass without CI results. That is the designed behaviour.
+
+Other faults for the same command: `--fault memory`, `cpu`, `env`, `image`. They have not been run on the real cluster yet.
+
 ## Real-lab numbers (if asked what is not simulated)
 
 [`results/real-lab-2026-12-17.md`](../results/real-lab-2026-12-17.md) has the first measurements on a real cluster, real Argo CD, a real GitHub fork and real Claude models: detection in 50 seconds, the correct fix proposed in 4 of 5 runs (Haiku) and 5 of 5 (Sonnet), and the access-control check. Say plainly that no fix has been merged or verified on the real cluster yet and that it is one fault on one machine.

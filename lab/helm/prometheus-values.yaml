@@ -22,3 +22,7 @@ extraScrapeConfigs: |
     scrape_interval: 15s
     static_configs:
       - targets: ["incident-to-pr-kube-state-metrics.online-boutique.svc.cluster.local:8080"]
+  - job_name: journey-prober
+    scrape_interval: 10s
+    static_configs:
+      - targets: ["incident-to-pr-prober.online-boutique.svc.cluster.local:9100"]

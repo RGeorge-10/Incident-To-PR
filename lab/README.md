@@ -27,3 +27,11 @@ To run the application against this lab from the host: `scripts/lab-up.ps1`, `sc
 | `vendor/` | The vendored Online Boutique release manifest and its license. |
 
 The Online Boutique manifest is from the [GoogleCloudPlatform/microservices-demo v0.10.7 release](https://github.com/GoogleCloudPlatform/microservices-demo/tree/v0.10.7) and is distributed under its accompanying upstream license. The kind node image is pinned by digest. Prometheus 29.47.2, kube-state-metrics 9.0.1, Loki 7.6.0, Alloy 1.15.0, Grafana 10.5.15, and Argo CD v3.6.1 are pinned in `scripts/lab-up.ps1`.
+
+## Journey prober
+
+`lab/kubernetes/prober/` is a small Python deployment that `lab-up.ps1` applies next to Prometheus. Every 10 seconds it walks six shop journeys through the storefront (home, product, currency, cart, shipping, checkout) and exports `journey_up`, `journey_duration_seconds`, `journey_probes_total` and `journey_failures_total`, labelled with the backing service each journey is meant to isolate. Prometheus scrapes it every 10 seconds. `config/slo.yaml` holds the objectives the monitor and the verifier apply. It is lab infrastructure: Argo CD does not deploy it and the application never changes it.
+
+## Startup probes
+
+`emailservice` (D-127) and `recommendationservice` (D-142) have a startup probe that upstream does not. Both are Python services that start slowly under their 200m CPU limit and were killed by the liveness probe before they listened. `scripts/prepare-gitops.py` regenerates these files from the vendored manifest and would drop the probes. The fork's `baseline` tag does not yet include the `recommendationservice` probe.

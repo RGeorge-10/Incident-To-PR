@@ -62,6 +62,10 @@ class Settings:
     llm_fallback_model: str = os.getenv("LLM_FALLBACK_MODEL", "")
     llm_fallback_api_key: str = os.getenv("LLM_FALLBACK_API_KEY", "")
     llm_fallback_api_base: str = os.getenv("LLM_FALLBACK_API_BASE", "")
+    max_tokens_per_incident: int = _int("MAX_TOKENS_PER_INCIDENT", 300000, 1)
+    max_tokens_per_day: int = _int("MAX_TOKENS_PER_DAY", 3000000, 1)
+    llm_requests_per_minute: int = _int("LLM_REQUESTS_PER_MINUTE", 0, 0)
+    llm_tokens_per_minute: int = _int("LLM_TOKENS_PER_MINUTE", 0, 0)
     llm_trace_enabled: bool = os.getenv("LLM_TRACE_ENABLED", "true").lower() == "true"
     k8s_namespace: str = os.getenv("K8S_NAMESPACE", "online-boutique")
     k8s_context: str = os.getenv("K8S_CONTEXT", "")

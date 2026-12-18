@@ -6,7 +6,14 @@ from typing import Any
 
 from ..database import add_event, get_incident, now_iso, save_incident
 from .policy import RULE_VERSION
-from .workflow import ModelError, WorkflowUnavailable, analyze_incident
+from .workflow import (
+    AnalysisStopped,
+    ModelError,
+    QuotaExhausted,
+    WorkflowUnavailable,
+    analyze_incident,
+    briefing,
+)
 
 logger = logging.getLogger(__name__)
 ANALYZABLE_STATUSES = {"open", "failed", "policy_denied", "awaiting_review"}
@@ -28,6 +35,14 @@ def start_analysis(incident: dict[str, Any]) -> dict[str, Any]:
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
     return incident
+
+
+def stop_all_analyses() -> int:
+    """Cancel every running analysis. Each one puts its incident back to `open`."""
+    running = [task for task in _tasks if not task.done()]
+    for task in running:
+        task.cancel()
+    return len(running)
 
 
 async def run_analysis(incident: dict[str, Any]) -> dict[str, Any]:
@@ -56,16 +71,17 @@ async def _execute(incident: dict[str, Any]) -> dict[str, Any]:
         if result.get("workflow_error"):
             policy.setdefault("reasons", []).append(result["workflow_error"])
         incident["policy"] = policy
-        if action in {"INFRA_FIX", "CODE_FIX"}:
+        if action in {"INFRA_FIX", "CODE_FIX", "ROLLBACK"}:
             incident["proposal"] = {
-                "patches": result.get("patches", []), "summary": result.get("engineer_summary", ""),
+                "patches": result.get("patches", []), "actions": result.get("actions", []), "summary": result.get("engineer_summary", ""),
                 "rollback_plan": result.get("rollback_plan", ""),
                 "repository": result.get("repository") or "",
                 "base_branch": result.get("base_branch") or ""}
         else:
             incident["proposal"] = None
-        if action in {"ESCALATE_HUMAN", "ROLLBACK"}:
+        if action == "ESCALATE_HUMAN" or (action == "ROLLBACK" and not policy.get("allowed")):
             incident["status"] = "escalated"
+            incident["briefing"] = briefing(incident, incident["diagnosis"] or {}, decision, list(policy.get("reasons") or []))
         elif policy.get("allowed"):
             # Human approval is unconditional in this phase, whatever the policy result says.
             incident["status"] = "awaiting_review"
@@ -74,6 +90,17 @@ async def _execute(incident: dict[str, Any]) -> dict[str, Any]:
         add_event(incident_id, "workflow", "analysis.completed", {
             "decision": action, "status": incident["status"], "policy_allowed": bool(policy.get("allowed")),
             "evidence_count": len(incident["evidence"])})
+    except (AnalysisStopped, asyncio.CancelledError) as exc:
+        incident = get_incident(incident_id) or incident
+        incident["status"] = "open"
+        incident["failure"] = str(exc) or "The kill switch is on; analysis stopped and no change was proposed"
+        add_event(incident_id, "workflow", "analysis.stopped_by_kill_switch", {})
+    except QuotaExhausted as exc:
+        incident = get_incident(incident_id) or incident
+        incident["status"] = "escalated"
+        incident["failure"] = str(exc)
+        incident["escalation"] = {"by": "quota-tracker", "comment": str(exc), "at": now_iso()}
+        add_event(incident_id, "workflow", "analysis.escalated_quota_exhausted", {"reason": str(exc)})
     except WorkflowUnavailable as exc:
         incident = get_incident(incident_id) or incident
         incident["status"] = "open"

@@ -34,6 +34,7 @@ kubectl 1.36.1 is one minor version behind the 1.37.0 node image, which is insid
 | cryptography | 50.0.2 |
 | PyYAML | 6.0.3 |
 | pytest / pytest-asyncio | 9.2.0 / 1.5.0 (resolved from `requirements-dev.txt`, which is not locked) |
+| hypothesis / pytest-cov / coverage | 6.177.1 / 7.1.0 / 7.18.0 (resolved 18 Dec 2026, not locked) |
 
 ## Dashboard (from `npm ls`)
 

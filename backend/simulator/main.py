@@ -95,6 +95,8 @@ class World:
             self.branches: dict[str, dict[str, Any]] = {"main": {"files": files, "sha": main_sha}}
             self.pulls: list[dict[str, Any]] = []
             self.faults: dict[str, dict[str, Any]] = {}
+            self.stuck_rollouts: set[str] = set()  # services whose new pod cannot pull its image
+            self.slo_breaches: set[str] = set()  # services whose user journey is failing
             self.pending_sync: float | None = None
             self._live: dict[str, str] | None = None
             self.synced_revision = self.branches["main"]["sha"]
@@ -226,6 +228,15 @@ def _evaluate(query: str) -> list[tuple[dict[str, str], float]]:
     if "kube_deployment_spec_replicas" in query and "kube_deployment_status_replicas_available" in query:
         return [({**base, "deployment": s}, world.desired(s) - world.available(s)) for s in selected
                 if world.desired(s) - world.available(s) > 0]
+    if "journey_" in query:
+        # The simulated prober: a breach is listed per service; a per-service query returns its count.
+        named = [s for s in SERVICES if f'service="{s}"' in query]
+        if named:
+            return [({}, 3.0 if named[0] in world.slo_breaches and "journey_failures_total" in query else 0.0)]
+        return [({"service": s}, 3.0) for s in sorted(world.slo_breaches)] if "journey_failures_total" in query else []
+    if "kube_pod_container_status_waiting_reason" in query and "ImagePull" in query:
+        return [({**base, "pod": world.pod(s), "container": "server", "reason": "ImagePullBackOff"}, 1)
+                for s in selected if s in world.stuck_rollouts]
     if "kube_pod_container_status_waiting_reason" in query:
         return [({**base, "pod": world.pod(s), "container": "server", "reason": "CrashLoopBackOff"}, 1) for s in faulty]
     if "kube_pod_container_status_last_terminated_reason" in query:
@@ -399,21 +410,23 @@ def _commit_payload(sha: str, path: str | None = None) -> dict[str, Any]:
     parent = commit["parents"][0] if commit["parents"] else None
     after = world.git_trees.get(commit["tree"], {})
     before = world.git_trees.get(world.git_commits[parent]["tree"], {}) if parent else {}
-    files = [{"filename": name, "status": "modified", "patch": "\n".join(difflib.unified_diff(
+    files = [{"filename": name, "status": "added" if name not in before else "removed" if name not in after else "modified", "patch": "\n".join(difflib.unified_diff(
                   before.get(name, "").splitlines(), after.get(name, "").splitlines(), lineterm=""))}
              for name in sorted(before.keys() | after.keys())
              if before.get(name) != after.get(name) and path in (None, name)]
     person = {"name": "simulated-reviewer", "date": commit.get("date", "")}
-    return {"sha": sha, "commit": {"message": commit["message"], "author": person, "committer": person}, "files": files}
+    return {"sha": sha, "commit": {"message": commit["message"], "author": person, "committer": person},
+            "parents": [{"sha": item} for item in commit["parents"]], "files": files}
 
 
 @app.get("/github/repos/{owner}/{repo}/commits")
 def gh_list_commits(owner: str, repo: str, sha: str = "main", path: str = "", per_page: int = 30):
     """Commits reachable from a branch that changed `path`, newest first. The baseline is not a change."""
     with world.lock:
-        if not _repo_ok(owner, repo) or sha not in world.branches:
+        start = world.branches[sha]["sha"] if sha in world.branches else sha
+        if not _repo_ok(owner, repo) or start not in world.git_commits:
             return _gh_error(404, "Not Found")
-        found, current = [], world.branches[sha]["sha"]
+        found, current = [], start
         while current in world.git_commits and world.git_commits[current]["parents"] and len(found) < per_page:
             parent = world.git_commits[current]["parents"][0]
             if not path or _file_at(current, path) != _file_at(parent, path):
@@ -478,7 +491,8 @@ async def gh_create_git_commit(owner: str, repo: str, request: Request):
                 or len(parents) != 1 or parents[0] not in world.git_commits):
             return _gh_error(422, "Invalid commit")
         sha = _sha(json.dumps(body, sort_keys=True, separators=(",", ":")))
-        world.git_commits[sha] = {"tree": tree_sha, "parents": parents, "message": body.get("message", "")}
+        world.git_commits[sha] = {"tree": tree_sha, "parents": parents, "message": body.get("message", ""),
+                                  "date": (body.get("committer") or {}).get("date", "")}
     return JSONResponse({"sha": sha, "tree": {"sha": tree_sha}, "parents": [{"sha": p} for p in parents]}, status_code=201)
 
 
@@ -757,17 +771,17 @@ def _stub_decider(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def _stub_engineer(payload: dict[str, Any]) -> dict[str, Any]:
-    patches = []
+    patches, actions = [], []
     for item in payload.get("files", []):
         content = item.get("content", "")
-        if payload.get("action") == "INFRA_FIX":
-            updated = re.sub(r"(?m)^(\s*replicas:\s*)(\d+)\s*$", lambda m: f"{m.group(1)}{min(10, max(3, int(m.group(2)) + 2))}", content, count=1)
-        else:
-            updated = content.replace(BUGGY_LINE, FIXED_LINES, 1)
+        replicas = re.search(r"(?m)^\s*replicas:\s*(\d+)\s*$", content)
+        if payload.get("action") == "INFRA_FIX" and replicas:
+            actions.append({"type": "set_replicas", "path": item["path"], "value": min(10, max(3, int(replicas.group(1)) + 2))})
+        updated = content.replace(BUGGY_LINE, FIXED_LINES, 1)
         if updated != content:
             patches.append({"path": item["path"], "content": updated})
     if payload.get("action") == "INFRA_FIX":
-        return {"patches": patches, "summary": "Scale the Deployment to 3 replicas so load is spread and a single OOM kill no longer removes all capacity.",
+        return {"actions": actions, "summary": "Scale the Deployment to 3 replicas so load is spread and a single OOM kill no longer removes all capacity.",
                 "rollback_plan": "Revert this pull request to restore the previous replica count."}
     return {"patches": patches, "summary": "Guard firstItem against an empty slice so requests without items no longer panic.",
             "rollback_plan": "Revert this pull request; the previous image will crash-loop again on empty requests."}

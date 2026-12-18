@@ -1,0 +1,7 @@
+# reset-2 | commit 740bfcf | 2026-12-17T18:54:21+00:00 | Windows 11
+$ uv run python C:\Users\dheer\Incident-To-PR-1\scripts\tasks.py reset
+$ uv run --no-project --python 3.11 --with-requirements C:\Users\dheer\Incident-To-PR-1\backend\requirements-lock.txt --with-requirements C:\Users\dheer\Incident-To-PR-1\backend\requirements-dev.txt python C:\Users\dheer\Incident-To-PR-1\scripts\reset.py
+Dheeran-git/microservices-demo@main matches baseline at 8f2ede0
+Argo CD Synced and Healthy after 31 s
+All Deployments, the load generator included, stayed available for 120 s. Reset complete.
+exit=0

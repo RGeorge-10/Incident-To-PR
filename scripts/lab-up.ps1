@@ -35,6 +35,8 @@ helm upgrade --install incident-to-pr-grafana grafana/grafana --version 10.5.15 
     --namespace observability --values (Join-Path $Root 'lab\helm\grafana-values.yaml') `
     --set-file "dashboards.default.incident-to-pr.json=$((Join-Path $Root 'lab\grafana\incident-to-pr-dashboard.json') -replace '\\','/')" `
     --wait --timeout 10m
+kubectl apply -k (Join-Path $Root 'lab\kubernetes\prober')
+if ($LASTEXITCODE -ne 0) { throw 'Could not deploy the journey prober.' }
 kubectl apply --server-side --force-conflicts -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.1/manifests/install.yaml
 if ($LASTEXITCODE -ne 0) { throw 'Argo CD manifest apply failed.' }
 kubectl -n online-boutique rollout status deployment --timeout=10m

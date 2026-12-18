@@ -1,0 +1,6 @@
+# property-10000-examples | commit 5345260 | 2026-12-17T20:23:41+00:00 | Windows 11
+$ uv run python C:\Users\dheer\Incident-To-PR-1\.local\wt-m2\scripts\tasks.py test tests/test_policy_v3.py -k changed_fields_equal
+$ uv run --no-project --python 3.11 --with-requirements C:\Users\dheer\Incident-To-PR-1\.local\wt-m2\backend\requirements-lock.txt --with-requirements C:\Users\dheer\Incident-To-PR-1\.local\wt-m2\backend\requirements-dev.txt python -m pytest -q tests/test_policy_v3.py -k changed_fields_equal
+.                                                                        [100%]
+1 passed, 98 deselected in 464.06s (0:07:44)
+exit=0

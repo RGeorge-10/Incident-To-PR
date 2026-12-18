@@ -1,0 +1,68 @@
+# Policy v3: what an infrastructure proposal may change. Read by backend/app/services/policy.py.
+# The gate fails closed when this file is missing or malformed. Changing a bound is a change of
+# scope and needs a decision-log entry (docs/PLAN.md, rule 0.2.1).
+version: v3
+
+# How many earlier commits of a manifest are searched for a previously used value.
+history_depth: 20
+
+actions:
+  set_replicas:
+    tier: standard
+    enabled: true
+    min: 1
+    max: 10
+  # A limit may rise to max_factor times its current value, or to a value it held in the manifest's
+  # recent Git history (so a fault that set it far too low can be undone), and never above max.
+  set_memory_limit:
+    tier: standard
+    enabled: true
+    max_factor: 2
+    max: 1024Mi
+  set_cpu_limit:
+    tier: standard
+    enabled: true
+    max_factor: 2
+    max: 2000m
+  set_env:
+    tier: standard
+    enabled: true
+    # Variable names a proposal may set, per service. "*" applies to every service.
+    allowed_keys:
+      "*": ["*_SERVICE_ADDR", "*_ADDR", "PORT"]
+  set_image_tag:
+    tier: standard
+    enabled: true
+  # Reverts one whole commit. It may only modify files inside the allowed paths, and the files
+  # must not have changed since that commit.
+  revert_commit:
+    tier: standard
+    enabled: true
+    max_age_hours: 24
+  # Reserved name. It is refused until milestone M4a enables it.
+  set_netpol_rule:
+    tier: elevated
+    enabled: false
+
+protected:
+  # A patch path containing any of these (case-insensitive) is refused.
+  substrings:
+    - .github/
+    - secret
+    - rbac
+    - networkpolicy
+    - clusterrole
+    - serviceaccount
+    - argocd
+    - policy/
+    - evaluator
+    - hidden
+  # A patch whose file name matches any of these (case-insensitive) is refused.
+  file_names:
+    - "dockerfile*"
+    - "*.lock"
+    - package-lock.json
+    - pnpm-lock.yaml
+    - packages.lock.json
+    - go.sum
+    - requirements-lock.txt

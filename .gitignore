@@ -21,3 +21,6 @@ data/*.sqlite3-*
 *.key
 *.tsbuildinfo
 .pytest_cache/
+
+# Test coverage data
+.coverage

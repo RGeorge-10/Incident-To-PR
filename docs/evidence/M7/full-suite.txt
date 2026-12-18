@@ -1,0 +1,10 @@
+# full-suite | commit 4a2a611 | 2026-12-17T19:57:42+00:00 | Windows 11
+$ uv run python C:\Users\dheer\Incident-To-PR-1\.local\wt-m2\scripts\tasks.py test
+$ uv run --no-project --python 3.11 --with-requirements C:\Users\dheer\Incident-To-PR-1\.local\wt-m2\backend\requirements-lock.txt --with-requirements C:\Users\dheer\Incident-To-PR-1\.local\wt-m2\backend\requirements-dev.txt python -m pytest -q
+.......................................................................s [ 20%]
+........................................................................ [ 40%]
+........................................................................ [ 60%]
+........................................................................ [ 80%]
+.....................................................................    [100%]
+356 passed, 1 skipped in 233.61s (0:03:53)
+exit=0

@@ -34,6 +34,9 @@ uv run python scripts/tasks.py lint                 # ruff, eslint, prettier
 uv run python scripts/tasks.py typecheck            # mypy (backend/app), tsc
 uv run python scripts/tasks.py sim -- --fresh       # simulation lab on http://127.0.0.1:3000
 uv run python scripts/tasks.py dev                  # API and dashboard against the real kind lab (run port-forward.ps1 first)
+uv run python scripts/tasks.py reset                # real lab: restore the fork to its baseline tag, wait for Argo CD
+uv run python scripts/tasks.py smoke -- --name run  # real lab: one repair end to end, timeline saved as evidence
+uv run python scripts/tasks.py probe                # record the model provider's limits in docs/provider-limits.md
 uv run python scripts/tasks.py evidence M0 <name> -- <task>   # save a task's raw output as evidence
 uvx pre-commit install                              # secret scan, ruff, mypy, eslint, prettier on every commit
 ```

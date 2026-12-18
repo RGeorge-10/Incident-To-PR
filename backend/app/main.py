@@ -58,6 +58,7 @@ from .integrations.github import GitHubClient, GitHubError
 from .integrations.github_app import GitHubAppError, github_app_auth
 from .integrations.github_app import installation_id as github_installation_id
 from .integrations.github_app import is_configured as github_app_configured
+from .integrations.slo import slo_window
 from .integrations.telemetry import (
     integration_status,
     prometheus_fleet,
@@ -71,25 +72,34 @@ from .schemas import (
     GitHubDashboardSetup,
     GitHubOAuthCredentialUpdate,
     IncidentCreate,
+    KillSwitchUpdate,
     MonitorConfigUpdate,
     RepositoryConfigUpdate,
     ReviewRequest,
     SessionModelUpdate,
 )
-from .services import monitor, workflow
+from .services import budget, monitor, workflow
 from .services.incident_ops import (
     ANALYZABLE_STATUSES,
     start_analysis,
+    stop_all_analyses,
     wait_for_background_analyses,
 )
 from .services.monitor import monitor_loop
-from .services.policy import MAX_REPLICAS, MIN_REPLICAS, RULE_VERSION
+from .services.policy import (
+    MAX_REPLICAS,
+    MIN_REPLICAS,
+    RULE_VERSION,
+    RULES,
+    validate_revert,
+)
 from .services.runtime_config import (
     SERVICE_NAME,
     active_repository_context,
     auto_monitor_config,
     clean_repository_paths,
     code_base_branch,
+    for_service,
     gitops_base_branch,
     normalize_github_repository,
     repository_config,
@@ -638,6 +648,22 @@ async def configure_monitoring(payload: MonitorConfigUpdate) -> dict[str, Any]:
     return auto_monitor_config()
 
 
+@app.get("/api/v1/operations")
+async def operations() -> dict[str, Any]:
+    """Model usage against the caps, and the state of the kill switch."""
+    return budget.summary()
+
+
+@app.put("/api/v1/operations/kill-switch")
+async def kill_switch(payload: KillSwitchUpdate, request: Request) -> dict[str, Any]:
+    """Stop (or allow again) all analysis and pull-request creation. Running analyses are cancelled."""
+    budget.set_kill_switch(payload.on)
+    stopped = stop_all_analyses() if payload.on else 0
+    actor = getattr(request.state, "github_user", None) or payload.reviewer
+    logger.warning("Kill switch turned %s by %s; %d running analyses stopped", "on" if payload.on else "off", actor, stopped)
+    return {**budget.summary(), "stopped_analyses": stopped}
+
+
 @app.get("/api/v1/policy")
 async def policy_summary() -> dict[str, Any]:
     repos = repository_config()
@@ -650,7 +676,9 @@ async def policy_summary() -> dict[str, Any]:
             "max_patch_bytes": settings.max_patch_bytes,
             "infra_context_files": context["infra_context_files"],
             "code_context_files": context["code_context_files"],
-            "infra_change_scope": f"Deployment spec.replicas only, integer {MIN_REPLICAS}-{MAX_REPLICAS}",
+            "infra_change_scope": f"Typed actions on one Deployment: replicas {MIN_REPLICAS}-{MAX_REPLICAS}, memory and CPU limits, "
+                                  "allowlisted environment variables and image tags restored from Git history",
+            "actions": RULES["actions"],
             "evidence_max_age_seconds": settings.evidence_max_age_seconds,
             "rule_version": RULE_VERSION,
             "invariant": "The application never writes to Kubernetes and never merges pull requests."}
@@ -684,6 +712,8 @@ async def analyze(incident_id: str) -> dict[str, Any]:
         raise HTTPException(409, f"Cannot analyze incident in status {incident['status']}")
     if not all(workflow.active_model()[:2]):
         raise HTTPException(409, "Model provider is not configured: open Connections & policy and save a model and API key")
+    if budget.kill_switch_on():
+        raise HTTPException(409, "The kill switch is on: analysis is stopped until an operator turns it off")
     return start_analysis(incident)
 
 
@@ -754,6 +784,8 @@ async def open_pr(incident_id: str) -> dict[str, Any]:
     incident = _get_or_404(incident_id)
     if incident["status"] != "ready_for_pr":
         raise HTTPException(409, "Incident must pass policy and human review before creating a PR")
+    if budget.kill_switch_on():
+        raise HTTPException(409, "The kill switch is on: pull-request creation is stopped until an operator turns it off")
     if not incident.get("policy", {}).get("allowed"):
         raise HTTPException(403, "Policy denied this proposal")
     if (incident.get("review") or {}).get("decision") != "approve_pr":
@@ -777,7 +809,8 @@ async def open_pr(incident_id: str) -> dict[str, Any]:
         gh = GitHubClient()
         pr = await gh.create_pull_request(repo, base_branch,
             f"Incident {incident_id[:8]}: {incident['decision']['action']} for {incident['service']}",
-            _pr_body(incident), proposal.get("patches", []), incident_id, incident.get("created_at"))
+            _pr_body(incident), proposal.get("patches", []), incident_id, incident.get("created_at"),
+            branch_suffix="-revert" if incident.get("failed_fix") else "")
         incident["pull_request"] = pr
         if pr.get("merged"):
             incident["verification_started_at"] = pr.get("merged_at") or datetime.now(UTC).isoformat()
@@ -871,6 +904,10 @@ async def refresh_status(incident_id: str) -> dict[str, Any]:
             "ci_gate_reason": ci_gate["reason"]})
         if incident["status"] == "verified":
             return save_incident(incident)
+        if incident.get("failed_fix") and pr_state["merged"]:
+            _escalate_with_briefing(incident, ["A merged fix failed verification and was reverted; automation stops here."])
+            add_event(incident_id, "verifier", "incident.escalated_after_revert", {"revert_pull_request": pr_state["number"]})
+            return save_incident(incident)
         if pr_state["merged"]:
             if not incident.get("verification_started_at"):
                 incident["verification_started_at"] = pr_state.get("merged_at") or datetime.now(UTC).isoformat()
@@ -898,6 +935,39 @@ async def refresh_status(incident_id: str) -> dict[str, Any]:
         raise HTTPException(502, str(exc)) from exc
 
 
+async def _propose_revert_of_failed_fix(incident: dict[str, Any]) -> None:
+    """The merged fix did not restore the service: propose one revert of it, for human review."""
+    failed, proposal = incident["pull_request"], incident.get("proposal") or {}
+    repository, base_branch = failed["repository"], str(proposal.get("base_branch") or "")
+    context = incident.get("repository_context") or {}
+    allowed = for_service((*context.get("infra_allowed_paths", []), *context.get("code_allowed_paths", [])), incident["service"])
+    try:
+        built = await workflow.revert_proposal(repository, base_branch, failed["head_sha"])
+        policy = validate_revert(built["patches"], built["revert"], allowed)
+    except GitHubError as exc:
+        built, policy = {"patches": []}, {"allowed": False, "requires_approval": True, "checks": [], "rule_version": RULE_VERSION,
+                                          "reasons": [f"The merged fix could not be read: {str(exc)[:300]}"]}
+    incident.update({
+        "failed_fix": {"pull_request": failed, "proposal": proposal, "decision": incident.get("decision")},
+        "decision": {"action": "ROLLBACK", "revert_commit": failed["head_sha"], "revert_of_failed_fix": True,
+                     "rationale": "The merged fix did not pass verification within twice the verification window."},
+        "proposal": {"patches": built["patches"], "actions": [{"type": "revert_commit", "sha": failed["head_sha"]}],
+                     "summary": f"Revert the fix from pull request #{failed['number']}, which did not restore the service.",
+                     "rollback_plan": "Revert this pull request to restore the fix.",
+                     "repository": repository, "base_branch": base_branch},
+        "policy": policy, "pull_request": None, "review": None, "analysis_started_at": _now(),
+        "status": "awaiting_review" if policy["allowed"] else "escalated"})
+    add_event(incident["id"], "verifier", "proposal.revert_of_failed_fix", {
+        "reverts": failed["head_sha"], "allowed": policy["allowed"], "reasons": policy["reasons"]})
+    if not policy["allowed"]:
+        _escalate_with_briefing(incident, policy["reasons"])
+
+
+def _escalate_with_briefing(incident: dict[str, Any], reasons: list[str]) -> None:
+    incident["status"] = "escalated"
+    incident["briefing"] = workflow.briefing(incident, incident.get("diagnosis") or {}, incident.get("decision") or {}, reasons)
+
+
 @app.post("/api/v1/incidents/{incident_id}/verify")
 async def verify_incident(incident_id: str) -> dict[str, Any]:
     incident = _get_or_404(incident_id)
@@ -906,6 +976,8 @@ async def verify_incident(incident_id: str) -> dict[str, Any]:
         raise HTTPException(409, "Pull request must be merged through GitHub before verification")
     if incident["status"] == "verified":
         return incident  # A verified record is immutable.
+    if incident.get("failed_fix"):
+        raise HTTPException(409, "This incident's fix was reverted; it is escalated, not verified")
     try:
         gh = GitHubClient()
         pr_state = await gh.get_pull_request(pr["repository"], int(pr["number"]))
@@ -936,13 +1008,20 @@ async def verify_incident(incident_id: str) -> dict[str, Any]:
     short_minutes = min(5, long_minutes)
     for minutes in dict.fromkeys((short_minutes, long_minutes)):
         windows[str(minutes)] = await prometheus_health_window(incident["service"], minutes, since)
-    checks = {"argocd": argo, "prometheus": health, "prometheus_windows": windows,
+    slo = await slo_window(incident["service"], long_minutes)
+    checks = {"argocd": argo, "prometheus": health, "prometheus_windows": windows, "slo": slo,
               "checked_at": datetime.now(UTC).isoformat(), "started_at": since.isoformat()}
     incident["verification"] = checks
     if (argo.get("configured") and argo.get("synced") and argo.get("healthy") and
-            all(window.get("configured") and window.get("stable") for window in windows.values())):
+            all(window.get("configured") and window.get("stable") for window in windows.values())
+            and (not slo.get("measured") or slo.get("holds"))):
         incident["status"] = "verified"
         add_event(incident_id, "verifier", "incident.verified", checks)
+    elif (datetime.now(UTC) - since).total_seconds() >= 2 * long_minutes * 60 and not health.get("healthy"):
+        # Twice the window has passed and the service is still unhealthy now: the fix did not work.
+        # A service that is healthy now but had a blip keeps waiting for a clean window instead.
+        add_event(incident_id, "verifier", "incident.verification_failed", checks)
+        await _propose_revert_of_failed_fix(incident)
     else:
         # Record the first failed check of each waiting period, not every poll of the button.
         if incident["status"] != "merged_waiting_verification" or not incident.get("verification_logged"):

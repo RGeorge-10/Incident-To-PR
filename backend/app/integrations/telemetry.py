@@ -139,11 +139,17 @@ async def prometheus_health(service: str) -> dict[str, Any]:
 async def prometheus_unhealthy_deployments() -> dict[str, Any]:
     if not prometheus_url():
         return {"configured": False, "items": [], "error": "Prometheus is not configured"}
+    from .slo import (
+        breach_queries,  # imported here: slo.py reads prometheus_url from this module
+    )
     namespace = settings.k8s_namespace.replace('"', '')
     queries = {
+        **breach_queries(),
         "replica_shortfall": (f'(kube_deployment_spec_replicas{{namespace="{namespace}"}} - '
                               f'kube_deployment_status_replicas_available{{namespace="{namespace}"}}) > 0'),
         "crash_loop": f'kube_pod_container_status_waiting_reason{{namespace="{namespace}",reason="CrashLoopBackOff"}} == 1',
+        "image_pull": (f'kube_pod_container_status_waiting_reason{{namespace="{namespace}",'
+                       'reason=~"ImagePullBackOff|ErrImagePull"} == 1'),
         "restarts": f'sum by (pod) (increase(kube_pod_container_status_restarts_total{{namespace="{namespace}"}}[5m])) > 3',
         "deployments": f'kube_deployment_spec_replicas{{namespace="{namespace}"}}',
     }
@@ -173,7 +179,7 @@ async def prometheus_unhealthy_deployments() -> dict[str, Any]:
             if wants_zero and service in services and service not in settings.scaled_to_zero_allowlist:
                 signals[service] = {"service": service, "namespace": namespace,
                                     "missing_replicas": 0, "signals": ["scaled_to_zero"]}
-        for signal_name in ("crash_loop", "restarts"):
+        for signal_name in ("crash_loop", "restarts", "image_pull"):
             for row in responses[signal_name]:
                 pod = row.get("metric", {}).get("pod", "")
                 service = next((name for name in sorted(services, key=len, reverse=True)
@@ -181,13 +187,24 @@ async def prometheus_unhealthy_deployments() -> dict[str, Any]:
                 if service:
                     item = signals.setdefault(service, {"service": service, "namespace": namespace,
                         "missing_replicas": 0, "signals": []})
-                    signal = "crash_loop" if signal_name == "crash_loop" else "repeated_container_restarts"
+                    signal = {"restarts": "repeated_container_restarts", "image_pull": "image_pull_failure"}.get(signal_name, signal_name)
                     if signal not in item["signals"]:
                         item["signals"].append(signal)
                     if pod not in item.setdefault("affected_pods", []):
                         item["affected_pods"].append(pod)
-        return {"configured": True, "queries": queries, "items": list(signals.values()),
-                "services": sorted(services)}
+        for query_name, signal in (("journey_failures", "slo_success_breach"), ("journey_slow", "slo_latency_breach")):
+            for row in responses[query_name]:
+                service = row.get("metric", {}).get("service")
+                if service in services:
+                    item = signals.setdefault(service, {"service": service, "namespace": namespace,
+                                                        "missing_replicas": 0, "signals": []})
+                    item["signals"].append(signal)
+        # One dead service fails every journey that passes through it. When some service shows a
+        # pod-level signal, journey-only breaches elsewhere are recorded as downstream, not opened.
+        journey_only = {name for name, item in signals.items() if all(s.startswith("slo_") for s in item["signals"])}
+        downstream = sorted(journey_only) if len(journey_only) < len(signals) else []
+        return {"configured": True, "queries": queries, "services": sorted(services), "suppressed_downstream": downstream,
+                "items": [item for name, item in signals.items() if name not in downstream]}
     except Exception as exc:  # noqa: BLE001 - any telemetry read failure is reported as evidence error (fail closed)
         return {"configured": True, "items": [], "error": f"monitor query failed: {type(exc).__name__}"}
 

